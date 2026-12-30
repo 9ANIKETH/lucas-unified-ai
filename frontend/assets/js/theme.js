@@ -30,9 +30,8 @@
         "--muted"
     ];
 
-    /* total-page background stays the fixed dark blue in every theme —
-       only the content / accent colours follow the selected theme */
-    const FIXED_BG = "#05121a";
+    /* let each theme drive its own deep obsidian mirror background so
+       all 14 palettes reflect a cohesive smoked-glass surface */
 
     const THEMES = [
         {
@@ -150,8 +149,6 @@
         KEYS.forEach((key) => {
             root.style.setProperty(key, theme[key.slice(2)]);
         });
-
-        root.style.setProperty("--bg", FIXED_BG);
 
         root.setAttribute("data-theme", currentName);
 
