@@ -265,7 +265,8 @@ class CockpitCloudEffectsController {
         stencil: false,
         premultipliedAlpha: false,
         preserveDrawingBuffer: false,
-        powerPreference: 'low-power',
+        powerPreference: 'high-performance',
+        failIfMajorPerformanceCaveat: false,
       });
       if (!gl) throw new Error('WebGL unavailable');
 
