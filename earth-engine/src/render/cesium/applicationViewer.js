@@ -75,10 +75,43 @@ if (typeof window !== 'undefined' && !window.__CESIUM__)
  * The drawing buffer is kept after presenting, for `capture` and
  * `readPixels` to read the frame drawn.
  */
+/**
+ * Auto-detect user hardware GPU tier so dual-GPU laptops switch to their
+ * discrete GPU and software/integrated renderers stay smooth without lag.
+ */
+function detectGpuProfile() {
+  const fallback = { tier: 'hardware', renderer: 'unknown', isSoftware: false, isDiscrete: false };
+  if (typeof document === 'undefined') return fallback;
+  try {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2', { powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false })
+      || probe.getContext('webgl', { powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false });
+    if (!gl) return { tier: 'software', renderer: 'none', isSoftware: true, isDiscrete: false };
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const raw = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : String(gl.getParameter(gl.RENDERER) || '');
+    const low = raw.toLowerCase();
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    const isSoftware = /swiftshader|llvmpipe|software|warp|microsoft basic render|subzero/.test(low);
+    const isDiscrete = !isSoftware && /nvidia|geforce|rtx|gtx|quadro|radeon\s?(rx|pro|vii|hd\s?[78])|arc\s?a\d|apple\s?m[1-9]|apple gpu/.test(low);
+    return {
+      tier: isSoftware ? 'software' : (isDiscrete ? 'discrete' : 'integrated'),
+      renderer: raw.slice(0, 120) || 'unknown',
+      isSoftware,
+      isDiscrete,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+const GPU_PROFILE = detectGpuProfile();
+if (typeof window !== 'undefined') window.__LUCAS_GPU_INFO__ = GPU_PROFILE;
+
 export function applicationViewerOptions(
   creditContainer,
   { showRenderLoopErrors = true, msaa = 4 } = {},
 ) {
+  const effectiveMsaa = GPU_PROFILE.isSoftware ? 1 : (msaa || 1);
   return {
     timeline: false,
     animation: false,
@@ -98,8 +131,15 @@ export function applicationViewerOptions(
     creditContainer,
     creditViewport: creditContainer,
     // Cesium's 1 is no multisampling.
-    msaaSamples: msaa || 1,
-    contextOptions: { webgl: { preserveDrawingBuffer: true } },
+    msaaSamples: effectiveMsaa,
+    useBrowserRecommendedResolution: true,
+    contextOptions: {
+      webgl: {
+        preserveDrawingBuffer: true,
+        powerPreference: 'high-performance',
+        failIfMajorPerformanceCaveat: false,
+      },
+    },
     showRenderLoopErrors,
   };
 }
@@ -143,6 +183,20 @@ export function createApplicationViewer({
     guardDegenerateRotation(viewer.camera);
     // A narrow view carried along an orbit outruns the imagery under it.
     preloadImageryAhead(viewer);
+    // Auto-tune resolution & tile quality to the user's detected GPU tier
+    // (useBrowserRecommendedResolution=true matches quality.js so resolutionScale = exact CSS DPR cap).
+    const dpr = Math.max(1, globalThis.devicePixelRatio || 1);
+    if (GPU_PROFILE.isSoftware) {
+      viewer.resolutionScale = 1.0;
+      viewer.scene.globe.maximumScreenSpaceError = 3.0;
+    } else if (GPU_PROFILE.isDiscrete) {
+      viewer.resolutionScale = Math.min(dpr, 2.0);
+      viewer.scene.globe.maximumScreenSpaceError = 1.5;
+    } else {
+      viewer.resolutionScale = Math.min(dpr, 1.5);
+      viewer.scene.globe.maximumScreenSpaceError = 2.0;
+    }
+
     // Before any tile builds a draw command: Cesium's per-vertex model
     // atmosphere fails to LINK on Apple's Metal backend and kills the
     // render loop. See app/atmosphereCompat.js.
