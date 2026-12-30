@@ -54,7 +54,7 @@ function loadEnvFile() {
 loadEnvFile();
 
 const HOST = process.env.LUCAS_HOST || process.env.HOST || '127.0.0.1';
-const PORT = Number(process.env.LUCAS_PORT || process.env.PORT || 5173);
+const PORT = Number(process.env.PORT || process.env.LUCAS_PORT || 5173);
 const AI_RATE_LIMIT_MAX = Math.max(5, Number(process.env.AI_RATE_LIMIT_MAX || 30));
 const AI_RATE_LIMIT_WINDOW_MS = 60_000;
 const AI_TIMEOUT_MS = 25_000;
@@ -88,6 +88,10 @@ function isSameOriginAllowed(req) {
 }
 
 function clientIp(req) {
+  if (process.env.RENDER === 'true' || process.env.TRUST_PROXY === '1') {
+    const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (fwd) return fwd.slice(0, 64);
+  }
   return String(req.socket?.remoteAddress || 'unknown').slice(0, 64);
 }
 
