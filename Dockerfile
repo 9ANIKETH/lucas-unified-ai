@@ -30,7 +30,10 @@ COPY --chown=node:node server.mjs package.json ./
 COPY --chown=node:node frontend ./frontend
 
 # Copy Earth production bundle + provider runtime + dependencies
+COPY --chown=node:node --from=earth-builder /build/earth-engine/package.json ./earth-engine/package.json
 COPY --chown=node:node --from=earth-builder /build/earth-engine/dist ./earth-engine/dist
+COPY --chown=node:node --from=earth-builder /build/earth-engine/build ./earth-engine/build
+COPY --chown=node:node --from=earth-builder /build/earth-engine/scripts ./earth-engine/scripts
 COPY --chown=node:node --from=earth-builder /build/earth-engine/server ./earth-engine/server
 COPY --chown=node:node --from=earth-builder /build/earth-engine/config ./earth-engine/config
 COPY --chown=node:node --from=earth-builder /build/earth-engine/src ./earth-engine/src
