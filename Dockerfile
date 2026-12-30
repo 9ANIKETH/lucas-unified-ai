@@ -42,12 +42,11 @@ USER node
 
 ENV NODE_ENV=production
 ENV LUCAS_HOST=0.0.0.0
-ENV LUCAS_PORT=5173
 ENV GEV_KEY_SETUP_TRUSTED_PEERS=none
 
 EXPOSE 5173
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:5173/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "const p=process.env.PORT||process.env.LUCAS_PORT||5173;fetch('http://127.0.0.1:'+p+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 CMD ["node", "server.mjs"]
