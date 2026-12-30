@@ -292,84 +292,76 @@
 
     document.addEventListener("visibilitychange", () => updateClock());
 
-    /* ---------- boot sequence ---------- */
+    /* ---------- architectural boot intro ---------- */
 
-    const BOOTLOG = [
-        "LUCAS BIOS v3.0.0 — 2026",
-        "CPU: Web Sandbox @virtual / 8 logical cores",
-        "MEM: 16 GiB sim / swap enabled",
-        "Loading kernel modules...",
-        "[ OK ] lucas.target   — init services",
-        "[ OK ] lucas.terminal — 5 session slots",
-        "[ OK ] lucas.fs       — virtual filesystem mounted",
-        "[ OK ] lucas.net      — virtual interface VIRTUAL0 up",
-        "[ OK ] lucas.earth    — orbital renderer online",
-        "[ OK ] lucas.audio    — oscillator bank ready",
-        "[ WARN ] telemetry is simulated",
-        "Starting session manager...",
-        "Spawn shell Lucas-AI@user",
-        "5 parallel terminals ready",
-        "System ready. Welcome, operator."
+    const BOOT_STAGES = [
+        { pct: 18, chip: 0, label: "INITIALIZING CORE KERNEL",     meta: "Unified single-server runtime v4.1.0 ready" },
+        { pct: 38, chip: 1, label: "CALIBRATING MIRROR OPTICS",    meta: "Smoked obsidian glass & 14 balanced palettes" },
+        { pct: 60, chip: 2, label: "MOUNTING 3D EARTH ENGINE",     meta: "Cesium WebGL2 · 39 live layers · auto GPU tier" },
+        { pct: 80, chip: 3, label: "LINKING OSINT TELEMETRY",      meta: "41 live API providers · security guards armed" },
+        { pct: 94, chip: 4, label: "ARMING VOICE & AI MATRIX",     meta: "Gemini chat + multilingual male voice control" },
+        { pct: 100, chip: 4, label: "SYSTEM ONLINE",               meta: "Welcome, operator." }
     ];
 
     const bootLogEl = $("bootLog");
+    const bootStageEl = $("bootStage");
+    const bootPctEl = $("bootPct");
+    const bootFillEl = $("bootFill");
     const bootTimers = [];
+    let bootFinished = false;
 
     function runBoot() {
-        if (STORE.nointro) {
+        const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (STORE.nointro || reduced) {
             finishBoot(true);
             return;
         }
 
+        const chips = Array.from(document.querySelectorAll("#bootChips .boot-chip"));
         NXAUDIO.play("granted");
 
-        BOOTLOG.forEach((line, i) => {
+        BOOT_STAGES.forEach((step, i) => {
             bootTimers.push(
                 setTimeout(() => {
-                    const div = document.createElement("div");
-
-                    div.className =
-                        line.startsWith("[ OK ]")
-                            ? "ok"
-                            : line.startsWith("[ WARN ]")
-                                ? "err"
-                                : "";
-
-                    div.textContent = line;
-
-                    bootLogEl.appendChild(div);
-
-                    if (bootLogEl.children.length > 16) {
-                        bootLogEl.firstElementChild.remove();
-                    }
-
-                    bootLogEl.scrollTop = bootLogEl.scrollHeight;
-
-                    NXAUDIO.play("key");
-
-                    if (i === BOOTLOG.length - 1) {
+                    if (bootFinished) return;
+                    if (bootStageEl) bootStageEl.textContent = step.label;
+                    if (bootPctEl) bootPctEl.textContent = step.pct + "%";
+                    if (bootFillEl) bootFillEl.style.width = step.pct + "%";
+                    if (bootLogEl) bootLogEl.textContent = step.meta;
+                    chips.forEach((el, ci) => {
+                        if (ci <= step.chip) el.classList.add("on");
+                    });
+                    if (i === BOOT_STAGES.length - 1) {
                         NXAUDIO.play("granted");
-                        finishBoot(false);
+                        bootTimers.push(setTimeout(() => finishBoot(false), 420));
+                    } else {
+                        NXAUDIO.play("stdout");
                     }
-                }, 130 + i * 150)
+                }, 140 + i * 380)
             );
         });
     }
 
     function finishBoot(instant) {
+        if (bootFinished) return;
+        bootFinished = true;
         bootTimers.forEach((t) => clearTimeout(t));
         bootTimers.length = 0;
 
         const screen = $("bootScreen");
+        if (!screen) return;
 
         screen.classList.add("gone");
 
         setTimeout(() => {
             screen.remove();
-        }, instant ? 10 : 500);
+        }, instant ? 20 : 580);
     }
 
     $("bootSkip").addEventListener("click", () => finishBoot(true));
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !bootFinished) finishBoot(true);
+    });
 
     /* ---------- settings ---------- */
 
