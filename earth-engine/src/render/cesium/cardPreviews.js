@@ -177,7 +177,7 @@ function modelPreview(
       globe: false,
       skyAtmosphere: false,
       baseLayer: false,
-      contextOptions: { webgl: { alpha: true, antialias: true } },
+      contextOptions: { webgl: { alpha: true, antialias: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false } },
     });
     const { scene } = widget;
     scene.backgroundColor = Cesium.Color.TRANSPARENT;
@@ -620,7 +620,7 @@ function routePreview(
     widget = createWidget(container, {
       baseLayer: false,
       skyAtmosphere: false,
-      contextOptions: { webgl: { alpha: true, antialias: true } },
+      contextOptions: { webgl: { alpha: true, antialias: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false } },
     });
     const { scene } = widget;
     scene.backgroundColor = Cesium.Color.TRANSPARENT;
@@ -755,7 +755,7 @@ function cockpitPreview(
       baseLayer: false,
       requestRenderMode: true,
       maximumRenderTimeChange: Infinity,
-      contextOptions: { webgl: { alpha: false, antialias: true } },
+      contextOptions: { webgl: { alpha: false, antialias: true, powerPreference: 'high-performance', failIfMajorPerformanceCaveat: false } },
     });
     const { scene } = widget;
     scene.globe.baseColor = Cesium.Color.fromCssColorString('#0b1820');
