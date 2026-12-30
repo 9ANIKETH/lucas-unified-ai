@@ -323,7 +323,8 @@
         depth: false,
         stencil: false,
         preserveDrawingBuffer: true,
-        powerPreference: 'high-performance'
+        powerPreference: 'high-performance',
+        failIfMajorPerformanceCaveat: false
       });
 
       if (!gl) {
@@ -331,6 +332,18 @@
         errBox.textContent = 'WebGL2 is required to render this holographic particle animation.';
         return;
       }
+
+      // Auto-detect hardware GPU tier for silky-smooth frame pacing
+      const gpuTier = (() => {
+        try {
+          const ext = gl.getExtension('WEBGL_debug_renderer_info');
+          const r = (ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : String(gl.getParameter(gl.RENDERER) || '')).toLowerCase();
+          if (/swiftshader|llvmpipe|software|warp|microsoft basic render/.test(r)) return 'software';
+          if (/nvidia|geforce|rtx|gtx|quadro|radeon\s?(rx|pro|vii)|arc\s?a\d|apple\s?m[1-9]|apple gpu/.test(r)) return 'discrete';
+          return 'integrated';
+        } catch { return 'integrated'; }
+      })();
+      window.__LUCAS_AI_GPU_TIER__ = gpuTier;
 
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const useHalfFloat = !!gl.getExtension('EXT_color_buffer_float');
@@ -2090,7 +2103,8 @@
 
       let width = 1, height = 1, dpr = 1;
       function resize() {
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const maxDpr = gpuTier === 'discrete' ? 2 : (gpuTier === 'software' ? 1 : 1.5);
+        dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
         width = Math.max(1, Math.floor(window.innerWidth * dpr));
         height = Math.max(1, Math.floor(window.innerHeight * dpr));
         canvas.width = width;
