@@ -45,23 +45,23 @@
         {
             name: "tron",
             bg: "#020c12", panel: "#061921", panel2: "#04121a",
-            cyan: "#00f5ff", bright: "#d2feff", dim: "#2f8a94",
-            line: "#0a4a55", accent: "#f9ff57", glow: "#0a4a5a",
-            warn: "#ffd166", muted: "#2b5a63"
+            cyan: "#2ce6f5", bright: "#d2f6fa", dim: "#498f99",
+            line: "#0d4650", accent: "#e8ea72", glow: "#0a4250",
+            warn: "#f0c869", muted: "#2f5f68"
         },
         {
             name: "cyborg",
             bg: "#03120d", panel: "#07201a", panel2: "#051711",
-            cyan: "#00ffbb", bright: "#c4fff2", dim: "#319e82",
-            line: "#0f4a3c", accent: "#9d8cff", glow: "#0f4a3c",
-            warn: "#ffd166", muted: "#2c5f50"
+            cyan: "#2de5b8", bright: "#c8f7ec", dim: "#479e89",
+            line: "#12483c", accent: "#a396f0", glow: "#0f4236",
+            warn: "#f0c869", muted: "#336355"
         },
         {
             name: "matrix",
             bg: "#021008", panel: "#06180f", panel2: "#04130b",
-            cyan: "#00ff75", bright: "#c8ffdc", dim: "#2e7d4f",
-            line: "#0d3d24", accent: "#aaff66", glow: "#0c3320",
-            warn: "#ffd166", muted: "#2a5e40"
+            cyan: "#34d982", bright: "#cef7de", dim: "#42855c",
+            line: "#103c26", accent: "#9be07a", glow: "#0d301f",
+            warn: "#f0c869", muted: "#316145"
         },
         {
             name: "navy",
@@ -93,10 +93,10 @@
         },
         {
             name: "red",
-            bg: "#140608", panel: "#2a0a10", panel2: "#20080d",
-            cyan: "#ff2440", bright: "#fff5f5", dim: "#f0a0a8",
-            line: "#6a1a24", accent: "#ff6a5e", glow: "#5a1220",
-            warn: "#ffc857", muted: "#b86a73"
+            bg: "#140608", panel: "#260b10", panel2: "#1d080c",
+            cyan: "#e6485c", bright: "#f7e6e8", dim: "#c48a91",
+            line: "#5e1c26", accent: "#f08076", glow: "#4d131f",
+            warn: "#f0c869", muted: "#9e666e"
         },
         {
             name: "chalkboard",
