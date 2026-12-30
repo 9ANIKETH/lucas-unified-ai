@@ -715,6 +715,7 @@ const server = http.createServer(async (req, res) => {
     // 4. LUCAS UI static files (./frontend)
     const relPath = pathname === '/' ? '/index.html' : pathname;
     if (serveStaticFile(req, res, FRONTEND_DIR, relPath)) return;
+    if (/^\/(?:logo|mic|location|pin|visual-presets)\.svg$/.test(pathname) && serveStaticFile(req, res, EARTH_DIST_DIR, pathname)) return;
 
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not found');
