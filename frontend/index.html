@@ -35,7 +35,7 @@
             background:
                 repeating-linear-gradient(transparent 0px,
                     transparent 3px,
-                    #00000013 4px);
+                    rgba(0, 0, 0, 0.05) 4px);
         }
 
         body::after {
@@ -45,19 +45,23 @@
             z-index: -1;
 
             background:
-                radial-gradient(ellipse at 50% 15%,
-                    color-mix(in srgb, var(--glow) 55%, transparent),
-                    transparent 65%),
-                linear-gradient(color-mix(in srgb, var(--line) 12%, transparent) 1px,
+                radial-gradient(ellipse 68% 42% at 50% 8%,
+                    color-mix(in srgb, var(--glow) 34%, transparent),
+                    transparent 70%),
+                radial-gradient(ellipse 52% 28% at 50% 100%,
+                    color-mix(in srgb, var(--glow) 18%, transparent),
+                    transparent 72%),
+                linear-gradient(color-mix(in srgb, var(--line) 8%, transparent) 1px,
                     transparent 1px),
                 linear-gradient(90deg,
-                    color-mix(in srgb, var(--line) 12%, transparent) 1px,
+                    color-mix(in srgb, var(--line) 8%, transparent) 1px,
                     transparent 1px);
 
             background-size:
                 auto,
-                36px 36px,
-                36px 36px;
+                auto,
+                40px 40px,
+                40px 40px;
             transition: background .8s ease;
         }
 
@@ -99,8 +103,17 @@
             flex-direction: column;
             gap: 5px;
 
-            border: 1px solid var(--line);
-            background: color-mix(in srgb, var(--panel) 78%, transparent);
+            border: 1px solid color-mix(in srgb, var(--line) 88%, rgba(255, 255, 255, 0.08));
+            background:
+                linear-gradient(160deg,
+                    rgba(255, 255, 255, 0.036) 0%,
+                    color-mix(in srgb, var(--cyan) 2.2%, transparent) 30%,
+                    transparent 62%),
+                color-mix(in srgb, var(--panel) 84%, #02070c);
+            box-shadow:
+                inset 0 1px 0 rgba(255, 255, 255, 0.075),
+                inset 0 -1px 0 rgba(0, 0, 0, 0.34),
+                0 8px 24px rgba(0, 0, 0, 0.36);
             padding: 8px 10px;
             position: relative;
             flex: 0 0 auto;
@@ -110,24 +123,24 @@
         .local-head::after {
             content: "";
             position: absolute;
-            width: 9px;
-            height: 9px;
+            width: 8px;
+            height: 8px;
             pointer-events: none;
-            border-color: var(--cyan);
+            border-color: color-mix(in srgb, var(--cyan) 68%, transparent);
         }
 
         .local-head::before {
             left: -1px;
             top: -1px;
-            border-left: 2px solid;
-            border-top: 2px solid;
+            border-left: 1.5px solid;
+            border-top: 1.5px solid;
         }
 
         .local-head::after {
             right: -1px;
             bottom: -1px;
-            border-right: 2px solid;
-            border-bottom: 2px solid;
+            border-right: 1.5px solid;
+            border-bottom: 1.5px solid;
         }
 
         .head-top {
@@ -269,19 +282,19 @@
 
         .voice-btn.listening {
             color: var(--accent);
-            border-color: var(--accent);
-            box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 45%, transparent);
-            animation: micPulse 1.4s ease-in-out infinite;
+            border-color: color-mix(in srgb, var(--accent) 75%, transparent);
+            box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 30%, transparent);
+            animation: micPulse 1.8s ease-in-out infinite;
         }
 
         .voice-btn.muted {
             color: var(--warn);
-            border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+            border-color: color-mix(in srgb, var(--warn) 42%, var(--line));
         }
 
         @keyframes micPulse {
-            0%, 100% { box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 30%, transparent); }
-            50% { box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 70%, transparent); }
+            0%, 100% { box-shadow: 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent); }
+            50% { box-shadow: 0 0 9px color-mix(in srgb, var(--accent) 42%, transparent); }
         }
 
         .voice-status {
@@ -338,8 +351,16 @@
             flex-direction: column;
             flex: 1.45 1 44%;
             min-height: 220px;
-            border: 1px solid var(--line);
-            background: color-mix(in srgb, var(--panel) 88%, transparent);
+            border: 1px solid color-mix(in srgb, var(--line) 88%, rgba(255, 255, 255, 0.08));
+            background:
+                linear-gradient(155deg,
+                    rgba(255, 255, 255, 0.028) 0%,
+                    transparent 42%),
+                color-mix(in srgb, var(--panel) 90%, #02070c);
+            box-shadow:
+                inset 0 1px 0 rgba(255, 255, 255, 0.07),
+                inset 0 -1px 0 rgba(0, 0, 0, 0.34),
+                0 10px 26px rgba(0, 0, 0, 0.40);
             overflow: hidden;
         }
 
@@ -347,25 +368,25 @@
         .earth-hub::after {
             content: "";
             position: absolute;
-            width: 9px;
-            height: 9px;
+            width: 8px;
+            height: 8px;
             pointer-events: none;
-            border-color: var(--cyan);
+            border-color: color-mix(in srgb, var(--cyan) 68%, transparent);
             z-index: 8;
         }
 
         .earth-hub::before {
             left: -1px;
             top: -1px;
-            border-left: 2px solid;
-            border-top: 2px solid;
+            border-left: 1.5px solid;
+            border-top: 1.5px solid;
         }
 
         .earth-hub::after {
             right: -1px;
             bottom: -1px;
-            border-right: 2px solid;
-            border-bottom: 2px solid;
+            border-right: 1.5px solid;
+            border-bottom: 1.5px solid;
         }
 
         .earth-hub.expanded {
