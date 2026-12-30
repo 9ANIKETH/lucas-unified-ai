@@ -1,5 +1,16 @@
-/* Embed mode (?embed=1): the globe alone, on top of clean view. Provider
-   attribution stays visible. */
+/* Embed mode (?embed=1): clean tactical globe alone.
+   Keep license & source notices in LICENSE and THIRD_PARTY_NOTICES.md. */
+#gev-credits,
+#gev-credits-panel,
+.gev-credits-popover,
+#cesium-credits,
+.cesium-credit-lightbox,
+.cesium-widget-credits {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
 body.ui-embed #clean-view-exit,
 body.ui-embed #intel-hud,
 body.ui-embed #key-setup-chip,
