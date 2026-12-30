@@ -1448,35 +1448,38 @@
           vec3 base = texture(uScene, vUv).rgb;
           vec3 b1 = texture(uBloomTight, vUv).rgb;
           vec3 b2 = texture(uBloomWide, vUv).rgb;
-          // Keep full vivid HDR bloom for both the core sphere and humanoid true form
-          float tightAmt = mix(0.84, 0.92, uGlass);
-          float wideAmt = mix(0.52, 0.62, uGlass);
-          vec3 col = base * mix(1.12, 1.18, uGlass) + b1 * tightAmt + b2 * wideAmt;
+          // Refined silky-smooth HDR lighting (balanced bloom, zero harsh white glare)
+          float tightAmt = mix(0.48, 0.54, uGlass);
+          float wideAmt = mix(0.24, 0.30, uGlass);
+          vec3 col = base * mix(0.92, 0.96, uGlass) + b1 * tightAmt + b2 * wideAmt;
 
-          float scan = 1.0 - mix(0.016, 0.008, uGlass) * (0.5 + 0.5 * sin(vUv.y * 880.0));
+          float scan = 1.0 - mix(0.010, 0.005, uGlass) * (0.5 + 0.5 * sin(vUv.y * 880.0));
           col *= scan;
 
-          vec3 mapped = col / (1.0 + col * mix(0.42, 0.36, uGlass));
+          // Smooth mirror-like shoulder rolloff keeps all themes crisp and easy on the eyes
+          vec3 mapped = col / (1.0 + col * mix(0.70, 0.64, uGlass));
           float mLum = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-          mapped = mix(vec3(mLum), mapped, mix(1.24, 1.32, uGlass));
+          mapped = mix(vec3(mLum), mapped, mix(1.06, 1.10, uGlass));
 
-          // Theme-reactive color mapping: keeps hot highlights crisp while syncing hues to active LUCAS theme
+          // Theme-reactive color mapping synced across every LUCAS palette
           float peak = max(mapped.r, max(mapped.g, mapped.b));
-          float hot = smoothstep(0.68, 1.0, peak);
-          // Warm vs cool mask from the original dual-tone scene (warm orange core/lightning vs cool cyan body)
+          float hot = smoothstep(0.76, 1.0, peak);
           float warmMask = smoothstep(0.02, 0.32, mapped.r - mapped.b * 0.72);
 
-          vec3 deepCol = uThemePrimary * 0.38;
-          vec3 orbCol = mix(deepCol, uThemePrimary, smoothstep(0.04, 0.45, peak));
-          orbCol = mix(orbCol, uThemeAccent, smoothstep(0.42, 0.78, peak));
-          orbCol = mix(orbCol, mix(uThemeBright, vec3(1.0), 0.55), hot);
+          vec3 deepCol = uThemePrimary * 0.30;
+          vec3 orbCol = mix(deepCol, uThemePrimary, smoothstep(0.04, 0.48, peak));
+          orbCol = mix(orbCol, uThemeAccent, smoothstep(0.46, 0.84, peak));
+          orbCol = mix(orbCol, mix(uThemeBright, vec3(1.0), 0.24), hot * 0.72);
           orbCol *= smoothstep(0.0, 0.06, peak);
 
           vec3 bodyCol = mix(uThemePrimary, uThemeAccent, warmMask);
-          vec3 humCol = mix(bodyCol * (0.18 + peak * 1.18), mix(uThemeBright, vec3(1.0), 0.5), hot * 0.75);
-          humCol *= smoothstep(0.0, 0.03, peak);
+          vec3 humCol = mix(bodyCol * (0.16 + peak * 0.96), mix(uThemeBright, vec3(1.0), 0.22), hot * 0.52);
+          humCol *= smoothstep(0.0, 0.035, peak);
 
-          vec3 themed = mix(humCol, orbCol, uGlass);
+          // Subtle obsidian vignette for luxury mirror depth
+          vec2 vc = vUv - 0.5;
+          float vig = 1.0 - smoothstep(0.42, 0.82, length(vc) * 1.18) * 0.22;
+          vec3 themed = mix(humCol, orbCol, uGlass) * vig;
           fragColor = vec4(clamp(themed, 0.0, 1.0), 1.0);
         }
       `;
