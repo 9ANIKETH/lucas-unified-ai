@@ -1,0 +1,26 @@
+name: lucas-unified
+
+services:
+  lucas:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: lucas-unified:latest
+    container_name: lucas-unified
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      LUCAS_HOST: "0.0.0.0"
+      LUCAS_PORT: "5173"
+      GEV_KEY_SETUP_TRUSTED_PEERS: "none"
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - earth_cache:/app/earth-engine/.gev-cache
+      - earth_logs:/app/earth-engine/.gev-logs
+
+volumes:
+  earth_cache:
+  earth_logs:

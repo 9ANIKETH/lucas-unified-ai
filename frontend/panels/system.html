@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+
+    <title>SYSTEM — LUCAS</title>
+
+    <link rel="stylesheet" href="../assets/css/main.css">
+
+    <style>
+        html,
+        body {
+            height: 100%;
+            overflow: hidden;
+        }
+
+        .pages {
+            display: flex;
+            flex-direction: column;
+            min-height: 100%;
+            overflow: hidden;
+        }
+
+        .system-panel {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .system-panel .panel-head {
+            padding: 5px 10px;
+        }
+
+        .system-panel .panel-body {
+            padding: 4px 6px 6px;
+        }
+
+        /* ---------- stats grid ---------- */
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 3px;
+            margin: 2px 0 4px;
+        }
+
+        .cell {
+            border: 1px solid var(--line);
+            background: color-mix(in srgb, var(--panel2) 72%, transparent);
+            padding: 3px 5px;
+            min-width: 0;
+        }
+
+        .cell .c-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 4px;
+        }
+
+        .cell .c-label {
+            font-size: 6.5px;
+            letter-spacing: 1.2px;
+            color: var(--dim);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .cell b {
+            font-size: 13px;
+            line-height: 1;
+            color: var(--accent);
+            font-weight: bold;
+        }
+
+        .cell b small {
+            font-size: 7px;
+            color: var(--dim);
+            font-weight: normal;
+            margin-left: 1px;
+        }
+
+        .cell .c-mini {
+            font-size: 6.5px;
+            letter-spacing: .4px;
+            color: var(--dim);
+            margin-top: 1px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .cell .c-meter {
+            height: 2px;
+            margin-top: 2px;
+            background: color-mix(in srgb, var(--line) 70%, transparent);
+            overflow: hidden;
+        }
+
+        .cell .c-meter i {
+            display: block;
+            height: 100%;
+            width: 0;
+            background: var(--accent);
+            box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 40%, transparent);
+            transition: width .8s ease;
+        }
+
+        .cell.cyan b {
+            color: var(--cyan);
+        }
+
+        .cell.cyan .c-meter i {
+            background: var(--cyan);
+            box-shadow: 0 0 8px color-mix(in srgb, var(--cyan) 40%, transparent);
+        }
+
+        /* ---------- process ---------- */
+
+        .proc-tag {
+            display: flex;
+            justify-content: space-between;
+            font-size: 7px;
+            letter-spacing: 1.2px;
+            color: var(--dim);
+            margin: 2px 0 2px;
+        }
+
+        .proc-list {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1px 8px;
+        }
+
+        .proc {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: baseline;
+            justify-content: space-between;
+            font-size: 7px;
+            margin: 1px 0;
+            color: var(--dim);
+            letter-spacing: .4px;
+        }
+
+        .proc b {
+            color: var(--bright);
+            font-size: 8px;
+        }
+
+        .proc i {
+            flex: 1 0 100%;
+            display: block;
+            height: 2px;
+            margin-top: 1px;
+            background: color-mix(in srgb, var(--line) 70%, transparent);
+            overflow: hidden;
+        }
+
+        .proc i em {
+            display: block;
+            height: 100%;
+            width: 0;
+            background: linear-gradient(90deg, var(--cyan), var(--accent));
+            transition: width .8s ease;
+        }
+
+        /* ---------- footer ---------- */
+
+        .ts-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 7.5px;
+            letter-spacing: 1px;
+            color: var(--dim);
+            margin-top: 4px;
+            padding-top: 3px;
+            border-top: 1px solid var(--line);
+        }
+
+        .ts-row b {
+            color: var(--bright);
+            font-weight: normal;
+        }
+
+        .ts-row span {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+    </style>
+</head>
+
+<body data-panel="system">
+
+    <div class="pages">
+
+        <section class="panel system-panel">
+
+            <div class="panel-head">
+                SYSTEM
+                <small>01 / SIM</small>
+            </div>
+
+            <div class="panel-body">
+
+                <div class="stats-grid">
+
+                    <div class="cell">
+                        <div class="c-head">
+                            <span class="c-label">CPU LOAD</span>
+                            <b><span id="cpu">24</span><small>%</small></b>
+                        </div>
+                        <div class="c-mini">CORES <b id="threads">—</b></div>
+                        <div class="c-meter"><i id="cpuMeter"></i></div>
+                    </div>
+
+                    <div class="cell">
+                        <div class="c-head">
+                            <span class="c-label">RAM</span>
+                            <b><span id="memory">5.2</span><small>GB</small></b>
+                        </div>
+                        <div class="c-mini">16 GB TOTAL</div>
+                        <div class="c-meter"><i id="memoryMeter"></i></div>
+                    </div>
+
+                    <div class="cell cyan">
+                        <div class="c-head">
+                            <span class="c-label">GPU CORE</span>
+                            <b><span id="gpu">0</span><small>%</small></b>
+                        </div>
+                        <div class="c-mini">VRAM <b id="vram">8.0</b> GB</div>
+                        <div class="c-meter"><i id="gpuMeter"></i></div>
+                    </div>
+
+                    <div class="cell cyan">
+                        <div class="c-head">
+                            <span class="c-label">WEB UPLINK</span>
+                            <b><span id="dlRate">0.0</span><small>MB/s</small></b>
+                        </div>
+                        <div class="c-mini">UP <b id="upRate">0.0</b> · <span id="latency">0</span> MS</div>
+                        <div class="c-meter"><i id="webMeter"></i></div>
+                    </div>
+
+                </div>
+
+                <div class="proc-tag">
+                    <span>PROCESS</span>
+                    <span id="packets">0 PKT</span>
+                </div>
+
+                <div class="proc-list" id="procList"></div>
+
+                <div class="ts-row">
+                    <span>UPTIME <b id="uptime">00:00:00</b></span>
+                    <span>PWR <b id="power">CHECKING…</b></span>
+                </div>
+
+            </div>
+
+        </section>
+
+    </div>
+
+
+    <script src="../assets/js/theme.js"></script>
+    <script src="../assets/js/bus.js"></script>
+    <script src="../assets/js/audio.js"></script>
+    <script src="../assets/js/system.js"></script>
+
+</body>
+
+</html>

@@ -1,0 +1,674 @@
+/* =========================================================
+   LUCAS v4.1.0 — Speech Control & Multilingual Male Voice Engine
+   - Full speech-based control (AI, Earth 3D, 39 Layers, Shaders,
+     Themes, Language Switching, Mute/Unmute, Settings, Fullscreen)
+   - Auto language detection (14 scripts + Banglish / Hinglish cues)
+   - STRICT MALE VOICE selection across all languages (XSS-safe)
+   - Hands-free Conversation Mode (zero echo loop: pauses mic while speaking)
+========================================================= */
+
+(function () {
+    "use strict";
+
+    const LANG_KEY = "nexus3.voiceLang";
+    const VOICE_KEY = "nexus3.maleVoiceName";
+    const $ = (id) => document.getElementById(id);
+
+    const micBtn = $("micButton");
+    const micLabel = $("micLabel");
+    const spkBtn = $("speakerButton");
+    const spkLabel = $("speakerLabel");
+    const convBtn = $("convButton");
+    const convLabel = $("convLabel");
+    const statusEl = $("voiceStatus");
+    const langSelect = $("setVoiceLang");
+    const voiceSelect = $("setMaleVoice");
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+    let recognition = null;
+    let micActive = false;
+    let convMode = false;
+    let speaking = false;
+    let pausedForSpeech = false;
+    let micError = false;
+    let statusTimer = null;
+    let resumeTimer = null;
+    let cachedVoices = [];
+
+    function escapeAttr(s) {
+        return String(s || "").replace(/[&<>"']/g, (c) => (
+            c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === '"' ? "&quot;" : "&#39;"
+        ));
+    }
+
+    /* ---------- Strict Male Voice Detection ---------- */
+
+    const MALE_HINTS = [
+        "male", "man", "david", "mark", "george", "daniel", "james", "richard",
+        "ravi", "prabhat", "bashkar", "madhur", "hemant", "arjun", "mohan",
+        "guy", "ryan", "andrew", "brian", "christopher", "eric", "steffan",
+        "roger", "william", "thomas", "oliver", "alfie", "adam", "alex",
+        "liam", "noah", "lucas", "marcus", "paul", "peter", "john", "mike",
+        "henri", "alvaro", "diego", "mateo", "jorge", "paolo", "luca",
+        "conrad", "killian", "stefan", "keita", "daichi", "hamed", "shakir",
+        "yunxi", "yunjian", "yunyang", "kangkang", "dmitry", "pavel", "valluvar",
+        "tanveer", "imran", "arnab", "surya", "krishna", "karthik"
+    ];
+
+    const FEMALE_HINTS = [
+        "female", "woman", "zira", "hazel", "susan", "samantha", "victoria",
+        "heera", "neerja", "kalpana", "swara", "nabanita", "tanishaa", "aria",
+        "jenny", "michelle", "libby", "sonia", "natasha", "clara", "emily",
+        "eva", "elena", "anna", "sofia", "maria", "monica", "paulina", "sabina",
+        "hedda", "katja", "amala", "denise", "julie", "hortense", "elsa",
+        "nanami", "haruka", "ayumi", "sayaka", "huihui", "yaoyao", "xiaoxiao",
+        "irina", "svetlana", "zariyah", "salma", "fatima", "kavya", "priya",
+        "google us english"
+    ];
+
+    function refreshVoices() {
+        try {
+            if (!("speechSynthesis" in window)) return [];
+            cachedVoices = window.speechSynthesis.getVoices() || [];
+            populateVoiceSelect();
+            return cachedVoices;
+        } catch {
+            return [];
+        }
+    }
+
+    function getVoicePreference() {
+        try { return localStorage.getItem(VOICE_KEY) || "auto"; } catch { return "auto"; }
+    }
+
+    function setVoicePreference(name) {
+        try { localStorage.setItem(VOICE_KEY, String(name || "auto").slice(0, 120)); } catch { }
+    }
+
+    function scoreMaleVoice(voice, targetLang) {
+        const name = (voice.name || "").toLowerCase();
+        const lang = (voice.lang || "").toLowerCase();
+        const tgt = (targetLang || "").toLowerCase();
+        const tgtBase = tgt.split("-")[0];
+
+        let score = 0;
+        if (tgt && lang === tgt) score += 65;
+        else if (tgtBase && lang.startsWith(tgtBase)) score += 46;
+        else if (tgtBase === "bn" && (lang.startsWith("hi") || lang.startsWith("en-in"))) score += 14;
+
+        const isMale = MALE_HINTS.some((h) => name.includes(h));
+        const isFemale = FEMALE_HINTS.some((h) => name.includes(h));
+        if (isMale) score += 130;
+        if (isFemale && !isMale) score -= 240;
+
+        if (name.includes("natural") || name.includes("online")) score += 26;
+        if (name.includes("microsoft")) score += 12;
+        return score;
+    }
+
+    function isLikelyMale(voice) {
+        const n = (voice.name || "").toLowerCase();
+        const m = MALE_HINTS.some((h) => n.includes(h));
+        const f = FEMALE_HINTS.some((h) => n.includes(h));
+        return m || !f;
+    }
+
+    function pickMaleVoice(targetLang) {
+        let voices = cachedVoices;
+        if (!voices.length) voices = refreshVoices();
+        if (!voices.length) return { voice: null, needsDeepPitch: true };
+
+        const pref = getVoicePreference();
+        if (pref && pref !== "auto") {
+            const exact = voices.find((v) => v.name === pref);
+            if (exact) return { voice: exact, needsDeepPitch: !isLikelyMale(exact) };
+        }
+
+        const ranked = voices
+            .map((v) => ({ v, s: scoreMaleVoice(v, targetLang) }))
+            .sort((a, b) => b.s - a.s);
+
+        const best = ranked[0]?.v || voices[0];
+        const maleMatch = MALE_HINTS.some((h) => (best.name || "").toLowerCase().includes(h));
+        return { voice: best, needsDeepPitch: !maleMatch };
+    }
+
+    function populateVoiceSelect() {
+        if (!voiceSelect) return;
+        const current = getVoicePreference();
+        const maleVoices = cachedVoices.filter((v) => isLikelyMale(v));
+        const list = maleVoices.length ? maleVoices : cachedVoices;
+        const prev = voiceSelect.value || current;
+        voiceSelect.innerHTML =
+            '<option value="auto">AUTO MALE (ANY LANG)</option>' +
+            list
+                .map((v) => {
+                    const safeName = escapeAttr(v.name);
+                    const safeLang = escapeAttr(v.lang);
+                    return `<option value="${safeName}">${safeName} (${safeLang})</option>`;
+                })
+                .join("");
+        voiceSelect.value = [...voiceSelect.options].some((o) => o.value === prev) ? prev : "auto";
+    }
+
+    /* ---------- Automatic Language Detection (Script + Romanized) ---------- */
+
+    const BANGLISH_CUES = /\b(kemon|ache|acho|tumi|ami|amar|tomar|koro|korbe|dekhao|bolo|chalu|bondho|kotha|ekhon|bhalo|kichu|shob|puro|jabe|lagbe|chai|hobe|korbo|koto)\b/i;
+    const HINGLISH_CUES = /\b(kaise|kaisa|mera|meri|tera|kya|karo|dikhao|bolo|bhai|yaar|accha|theek|abhi|hai|hoon|hain|nahi|chalu|band|mujhe|batao)\b/i;
+
+    function detectTextLang(text, fallbackLang) {
+        const s = String(text || "");
+        if (/[\u0980-\u09FF]/.test(s)) return "bn-IN";
+        if (/[\u0900-\u097F]/.test(s)) return "hi-IN";
+        if (/[\u0600-\u06FF]/.test(s)) return "ar-SA";
+        if (/[\u3040-\u30FF]/.test(s)) return "ja-JP";
+        if (/[\uAC00-\uD7AF]/.test(s)) return "ko-KR";
+        if (/[\u4E00-\u9FFF]/.test(s)) return "zh-CN";
+        if (/[\u0400-\u04FF]/.test(s)) return "ru-RU";
+        if (/[\u0B80-\u0BFF]/.test(s)) return "ta-IN";
+        if (/[\u0C00-\u0C7F]/.test(s)) return "te-IN";
+        if (/[\u0A80-\u0AFF]/.test(s)) return "gu-IN";
+        if (/[\u0A00-\u0A7F]/.test(s)) return "pa-IN";
+        if (/[\u0C80-\u0CFF]/.test(s)) return "kn-IN";
+        if (/[\u0D00-\u0D7F]/.test(s)) return "ml-IN";
+        if (BANGLISH_CUES.test(s)) return "bn-IN";
+        if (HINGLISH_CUES.test(s)) return "hi-IN";
+        return fallbackLang || (getLang() === "auto" ? (navigator.language || "en-IN") : getLang());
+    }
+
+    const ALLOWED_LANGS = new Set([
+        "auto", "en-IN", "en-US", "en-GB", "bn-IN", "bn-BD",
+        "hi-IN", "es-ES", "fr-FR", "de-DE", "ja-JP", "ar-SA"
+    ]);
+
+    function getLang() {
+        try {
+            const l = localStorage.getItem(LANG_KEY) || "en-IN";
+            return ALLOWED_LANGS.has(l) ? l : "en-IN";
+        } catch {
+            return "en-IN";
+        }
+    }
+
+    function resolveRecLang() {
+        const l = getLang();
+        return l === "auto" ? (navigator.language || "en-IN") : l;
+    }
+
+    function setLang(lang) {
+        const clean = ALLOWED_LANGS.has(lang) ? lang : "en-IN";
+        try { localStorage.setItem(LANG_KEY, clean); } catch { }
+        if (langSelect) langSelect.value = clean;
+        if (recognition) {
+            recognition.lang = resolveRecLang();
+            if (micActive && !pausedForSpeech && !speaking) {
+                try { recognition.stop(); } catch { }
+            }
+        }
+        setStatus("LANG: " + clean.toUpperCase(), "ok", 1800);
+    }
+
+    function setStatus(text, tone, holdMs) {
+        if (!statusEl) return;
+        clearTimeout(statusTimer);
+        statusEl.textContent = text || "";
+        statusEl.className = "voice-status" + (text ? " show" : "") + (tone ? " " + tone : "");
+        if (holdMs && holdMs > 0) {
+            statusTimer = setTimeout(() => {
+                if (convMode) setStatus("CONV · LISTENING...", "live", 0);
+                else if (micActive && !micError) setStatus("LISTENING...", "live", 0);
+                else setStatus("", "", 0);
+            }, holdMs);
+        }
+    }
+
+    /* ---------- Speaker (Audio FX + Strict Male TTS) ---------- */
+
+    function isSpeakerOn() {
+        return window.NXAUDIO ? NXAUDIO.enabled() : true;
+    }
+
+    function renderSpeakerUI() {
+        const on = isSpeakerOn();
+        if (spkBtn) {
+            spkBtn.classList.toggle("on", on);
+            spkBtn.classList.toggle("muted", !on);
+            spkBtn.setAttribute("aria-pressed", String(on));
+            spkBtn.title = on ? "Speaker ON — Male LUCAS voice (click to mute)" : "Speaker MUTED (click to unmute)";
+        }
+        if (spkLabel) spkLabel.textContent = on ? "SPK ON" : "MUTE";
+        const chk = $("setAudio");
+        if (chk) chk.checked = on;
+    }
+
+    function stopSpeak() {
+        speaking = false;
+        try {
+            if (window.speechSynthesis) window.speechSynthesis.cancel();
+        } catch { }
+        resumeMicAfterSpeech();
+    }
+
+    function setSpeaker(on) {
+        const flag = Boolean(on);
+        if (window.NXAUDIO) NXAUDIO.set(flag);
+        if (!flag) {
+            stopSpeak();
+            setStatus("SPEAKER MUTED", "warn", 1800);
+        } else {
+            if (window.NXAUDIO) NXAUDIO.play("granted");
+            setStatus("SPEAKER ON (MALE)", "ok", 1600);
+        }
+        renderSpeakerUI();
+    }
+
+    function toggleSpeaker() {
+        setSpeaker(!isSpeakerOn());
+    }
+
+    function pauseMicForSpeech() {
+        if ((!micActive && !convMode) || !recognition) return;
+        pausedForSpeech = true;
+        clearTimeout(resumeTimer);
+        try { recognition.stop(); } catch { }
+    }
+
+    function resumeMicAfterSpeech() {
+        clearTimeout(resumeTimer);
+        if (!pausedForSpeech) return;
+        resumeTimer = setTimeout(() => {
+            pausedForSpeech = false;
+            if ((micActive || convMode) && !micError && !speaking) {
+                try {
+                    recognition.lang = resolveRecLang();
+                    recognition.start();
+                } catch { }
+            }
+        }, 280);
+    }
+
+    function speak(text, opts) {
+        if (!text || !isSpeakerOn()) return false;
+        if (!("speechSynthesis" in window)) return false;
+        const shouldWake = !opts || opts.wake !== false;
+        const targetLang = (opts && opts.lang) || detectTextLang(text, resolveRecLang());
+
+        try {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(String(text).slice(0, 600));
+            const { voice, needsDeepPitch } = pickMaleVoice(targetLang);
+
+            if (voice) {
+                utter.voice = voice;
+                utter.lang = voice.lang || targetLang;
+            } else {
+                utter.lang = targetLang;
+            }
+
+            utter.rate = needsDeepPitch ? 0.96 : 1.00;
+            utter.pitch = needsDeepPitch ? 0.72 : 0.88;
+            utter.volume = 1.0;
+
+            utter.onstart = () => {
+                speaking = true;
+                pauseMicForSpeech();
+                setStatus("LUCAS SPEAKING...", "live", 0);
+                if (shouldWake && window.NX) NX.emit("speak", 16000, "brain");
+            };
+            utter.onend = () => {
+                speaking = false;
+                resumeMicAfterSpeech();
+                if (convMode) setStatus("CONV · LISTENING...", "live", 0);
+                else if (micActive && !micError) setStatus("LISTENING...", "live", 0);
+                else setStatus("", "", 0);
+            };
+            utter.onerror = () => {
+                speaking = false;
+                resumeMicAfterSpeech();
+                if (convMode) setStatus("CONV · LISTENING...", "live", 0);
+                else setStatus("", "", 0);
+            };
+
+            window.speechSynthesis.speak(utter);
+            return true;
+        } catch {
+            speaking = false;
+            resumeMicAfterSpeech();
+            return false;
+        }
+    }
+
+    /* ---------- Speech-Based Command Router (Zero-Latency + Any-Lang AI) ---------- */
+
+    const THEME_WORDS = ["blade", "tron", "cyborg", "matrix", "navy", "nord", "red", "interstellar", "apollo", "chalkboard"];
+    const LANG_TRIGGERS = [
+        { re: /(?:speak in bengali|bangla te bolo|bengali mode|বাংলায় বলো|বাংলা তে বলো)/i, lang: "bn-IN", ack: "Thik ache, ami ekhon bangla te kotha bolbo." },
+        { re: /(?:speak in hindi|hindi mein bolo|hindi mode|हिंदी में बोलो)/i, lang: "hi-IN", ack: "Theek hai, main ab hindi mein baat karunga." },
+        { re: /(?:speak in english|english mode|ইংরেজিতে বলো)/i, lang: "en-IN", ack: "Sure, switching to English." },
+        { re: /(?:speak in spanish|spanish mode)/i, lang: "es-ES", ack: "De acuerdo, hablo espanol." },
+        { re: /(?:speak in french|french mode)/i, lang: "fr-FR", ack: "D'accord, je parle francais." },
+        { re: /(?:speak in german|german mode)/i, lang: "de-DE", ack: "Alles klar, ich spreche deutsch." },
+        { re: /(?:speak in japanese|japanese mode)/i, lang: "ja-JP", ack: "Wakarimashita." },
+        { re: /(?:speak in arabic|arabic mode)/i, lang: "ar-SA", ack: "Hasanan." },
+    ];
+
+    function renderMicUI() {
+        if (micBtn) {
+            micBtn.classList.toggle("on", micActive);
+            micBtn.classList.toggle("listening", micActive && !micError && !speaking);
+            micBtn.setAttribute("aria-pressed", String(micActive));
+            micBtn.title = !SpeechRec
+                ? "Voice input not supported in this browser"
+                : micActive
+                    ? "Microphone ON (click to stop)"
+                    : "Microphone OFF (click to speak commands)";
+        }
+        if (micLabel) micLabel.textContent = micActive ? "MIC ON" : "MIC OFF";
+
+        if (convBtn) {
+            convBtn.classList.toggle("on", convMode);
+            convBtn.classList.toggle("listening", convMode && !micError && !speaking);
+            convBtn.setAttribute("aria-pressed", String(convMode));
+            convBtn.title = convMode
+                ? "Hands-free AI voice conversation ON (click to stop)"
+                : "Start hands-free AI voice conversation (any language, male voice)";
+        }
+        if (convLabel) convLabel.textContent = convMode ? "CONV ON" : "CONV";
+    }
+
+    function handleTranscript(raw) {
+        const cleaned = String(raw || "").trim().replace(/[.?!,]+$/g, "").trim();
+        if (!cleaned) return;
+        const low = cleaned.toLowerCase();
+
+        // 1. Voice-based conversation control
+        if (low === "stop conversation" || low === "exit conversation" || low === "conv off" || low.includes("কনভার্সেশন বন্ধ")) {
+            stopConversation();
+            return;
+        }
+        if (low === "start conversation" || low === "conversation mode" || low === "voice mode" || low.includes("কথা বলো")) {
+            startConversation();
+            return;
+        }
+
+        // 2. Voice-based language switch
+        for (const lt of LANG_TRIGGERS) {
+            if (lt.re.test(cleaned)) {
+                setLang(lt.lang);
+                speak(lt.ack, { lang: lt.lang, wake: true });
+                return;
+            }
+        }
+
+        // 3. Instant speaker / mute voice controls
+        if (low === "mute" || low === "mute speaker" || low === "speaker off") {
+            setSpeaker(false);
+            return;
+        }
+        if (low === "unmute" || low === "speaker on") {
+            setSpeaker(true);
+            speak("Speaker online.", { wake: false });
+            return;
+        }
+
+        // 4. Instant AI form wake/sleep
+        if (low.includes("full form") || low.includes("ফুল ফর্ম") || low.includes("ফুল ফর্মে") || low.includes("wake up lucas") || low.includes("lucas wake up")) {
+            setStatus("HEARD: FULL FORM", "ok", 2200);
+            if (window.NX) NX.emit("execute", { cmd: "lucas full form e aso" }, "terminal");
+            return;
+        }
+        if (low === "lucas normal" || low === "lucas standby" || low === "lucas sleep" || low.includes("নরমাল")) {
+            setStatus("HEARD: STANDBY", "ok", 2200);
+            if (window.NX) NX.emit("execute", { cmd: "lucas normal" }, "terminal");
+            return;
+        }
+
+        // 5. Instant theme & UI voice controls
+        if (low === "fullscreen" || low === "full screen") {
+            if (window.NX) NX.emit("fullscreen");
+            return;
+        }
+        if (low === "open settings" || low === "settings") {
+            if (window.NX) NX.emit("open-settings");
+            return;
+        }
+        if (low === "show manual" || low === "open manual") {
+            if (window.NX) NX.emit("execute", { cmd: "manual" }, "terminal");
+            return;
+        }
+        for (const th of THEME_WORDS) {
+            if (low === `${th} theme` || low === `theme ${th}` || low === `set theme ${th}`) {
+                if (window.NX) NX.emit("theme-select", { name: th });
+                speak(`Switched to ${th} theme.`, { wake: true });
+                return;
+            }
+        }
+
+        setStatus("HEARD: " + cleaned.slice(0, 22), "ok", 2600);
+
+        // 6. Auto-detect spoken language for TTS reply when set to AUTO
+        const detectedLang = detectTextLang(cleaned, resolveRecLang());
+
+        // 7. Conversation Mode -> natural talk + full AI control in ANY language!
+        if (convMode) {
+            if (window.NX) {
+                NX.emit("ai-work", { cmd: "LISTENING", duration: 16000 }, "brain");
+                NX.emit("ai-ask", { text: cleaned, fromVoice: true, detectedLang });
+            }
+            return;
+        }
+
+        // 8. Normal MIC mode: instant Earth shortcuts or route through terminal / AI
+        let cmd = cleaned;
+        if (low.includes("close god") || low.includes("close earth") || (low.includes("bondho") && low.includes("earth"))) cmd = "gev close";
+        else if (low.includes("god's eye") || low.includes("gods eye") || low.includes("godseye") || low.includes("open earth") || low.includes("satellite view")) cmd = "gev open";
+        else if (low.includes("thermal mode") || low.includes("flir mode")) cmd = "gev style flir";
+        else if (low.includes("night vision") || low.includes("nvg mode")) cmd = "gev style nvg";
+        else if (low.includes("crt mode") || low.includes("retro mode")) cmd = "gev style crt";
+        else if (low.includes("noir mode")) cmd = "gev style noir";
+        else if (low.includes("show flights") || low.includes("track flights")) cmd = "gev layer flights on";
+        else if (low.includes("show satellites") || low.includes("track satellites")) cmd = "gev layer satellites on";
+        else if (low.includes("show earthquakes") || low.includes("show quakes")) cmd = "gev layer earthquakes on";
+        else if (low.includes("show ships") || low.includes("show vessels")) cmd = "gev layer vessels on";
+        else if (low.includes("show fires")) cmd = "gev layer fires on";
+        else if (low.includes("show weather")) cmd = "gev preset weather";
+        else if (low.includes("clear terminal")) cmd = "clear";
+        else {
+            const flyMatch = low.match(/(?:fly to|zoom to|go to)\s+([a-z\s]+)$/);
+            if (flyMatch && flyMatch[1].trim()) cmd = "gev fly " + flyMatch[1].trim();
+        }
+
+        if (window.NX) {
+            NX.emit("execute", { cmd }, "terminal");
+        }
+    }
+
+    function createRecognition() {
+        if (!SpeechRec) return null;
+        const rec = new SpeechRec();
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.lang = resolveRecLang();
+
+        rec.onstart = () => {
+            micError = false;
+            renderMicUI();
+            setStatus(convMode ? "CONV · LISTENING..." : "LISTENING...", "live", 0);
+        };
+
+        rec.onresult = (event) => {
+            if (speaking) return;
+            let interim = "";
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+                const res = event.results[i];
+                const text = res[0] ? res[0].transcript : "";
+                if (res.isFinal) handleTranscript(text);
+                else interim += text;
+            }
+            if (interim.trim()) setStatus("..." + interim.trim().slice(-24), "live", 0);
+        };
+
+        rec.onerror = (event) => {
+            const err = event && event.error;
+            if (err === "not-allowed" || err === "service-not-allowed") {
+                micActive = false;
+                convMode = false;
+                micError = true;
+                renderMicUI();
+                setStatus("MIC DENIED", "warn", 3200);
+            } else if (err === "audio-capture") {
+                micActive = false;
+                convMode = false;
+                micError = true;
+                renderMicUI();
+                setStatus("NO MIC FOUND", "warn", 3200);
+            } else if (err === "no-speech" || err === "aborted") {
+                // expected quiet pause or speech pause
+            } else {
+                setStatus("MIC ERR: " + String(err || "fail").toUpperCase(), "warn", 2400);
+            }
+        };
+
+        rec.onend = () => {
+            if ((micActive || convMode) && !micError && !pausedForSpeech && !speaking) {
+                setTimeout(() => {
+                    if ((micActive || convMode) && !micError && !pausedForSpeech && !speaking) {
+                        try {
+                            rec.lang = resolveRecLang();
+                            rec.start();
+                        } catch { }
+                    }
+                }, 180);
+            } else {
+                renderMicUI();
+            }
+        };
+
+        return rec;
+    }
+
+    function startMic() {
+        if (!SpeechRec) {
+            setStatus("MIC UNSUPPORTED", "warn", 3200);
+            if (window.NXAUDIO) NXAUDIO.play("denied");
+            return false;
+        }
+        micError = false;
+        if (!recognition) recognition = createRecognition();
+        if (!recognition) return false;
+        recognition.lang = resolveRecLang();
+        micActive = true;
+        pausedForSpeech = false;
+        renderMicUI();
+        try {
+            recognition.start();
+            if (window.NXAUDIO) NXAUDIO.play("input");
+        } catch { }
+        return true;
+    }
+
+    function stopMic() {
+        micActive = false;
+        convMode = false;
+        pausedForSpeech = false;
+        clearTimeout(resumeTimer);
+        if (recognition) {
+            try { recognition.stop(); } catch { }
+        }
+        renderMicUI();
+        setStatus("MIC OFF", "", 1400);
+    }
+
+    function toggleMic() {
+        if (micActive) stopMic();
+        else startMic();
+    }
+
+    function startConversation() {
+        if (!isSpeakerOn()) setSpeaker(true);
+        const ok = startMic();
+        if (!ok) return;
+        convMode = true;
+        renderMicUI();
+        setStatus("CONV · ONLINE", "live", 1800);
+        if (window.NX) NX.emit("ai-work", { cmd: "CONVERSATION", duration: 18000 }, "brain");
+        const curLang = getLang();
+        const greet = curLang.startsWith("bn")
+            ? "Lucas online ache. Bolo, kemon acho? Ki niye kotha bolbo?"
+            : curLang.startsWith("hi")
+                ? "Lucas online hai. Bataiye, kaise madad kar sakta hoon?"
+                : "Hey, Lucas is online. How are you doing? What should we work on?";
+        speak(greet, { wake: true });
+    }
+
+    function stopConversation() {
+        convMode = false;
+        stopMic();
+        stopSpeak();
+        renderMicUI();
+        setStatus("CONV OFF", "", 1600);
+        if (window.NX) NX.emit("ai-idle", {}, "brain");
+    }
+
+    function toggleConversation() {
+        if (convMode) stopConversation();
+        else startConversation();
+    }
+
+    /* ---------- Wire DOM & AppBus ---------- */
+
+    if (micBtn) micBtn.addEventListener("click", toggleMic);
+    if (spkBtn) spkBtn.addEventListener("click", toggleSpeaker);
+    if (convBtn) convBtn.addEventListener("click", toggleConversation);
+
+    if (langSelect) {
+        langSelect.value = getLang();
+        langSelect.addEventListener("change", () => setLang(langSelect.value));
+    }
+
+    if (voiceSelect) {
+        voiceSelect.addEventListener("change", () => setVoicePreference(voiceSelect.value));
+    }
+
+    if ("speechSynthesis" in window) {
+        refreshVoices();
+        window.speechSynthesis.addEventListener?.("voiceschanged", refreshVoices);
+    }
+
+    if (window.NX) {
+        NX.on("tts", (payload) => {
+            const text = typeof payload === "string" ? payload : (payload && payload.text);
+            if (text) speak(text, payload && typeof payload === "object" ? payload : undefined);
+        });
+        NX.on("audio-sync", () => renderSpeakerUI());
+        NX.on("conv-start", () => startConversation());
+        NX.on("conv-stop", () => stopConversation());
+        NX.on("voice-lang", (payload) => {
+            if (payload && payload.lang) setLang(payload.lang);
+        });
+    }
+
+    renderMicUI();
+    renderSpeakerUI();
+
+    window.NXVOICE = {
+        startMic,
+        stopMic,
+        toggleMic,
+        startConversation,
+        stopConversation,
+        toggleConversation,
+        setSpeaker,
+        toggleSpeaker,
+        speak,
+        stopSpeak,
+        setLang,
+        getLang,
+        detectTextLang,
+        listMaleVoices: () => cachedVoices.filter(isLikelyMale).map((v) => `${v.name} (${v.lang})`),
+        isMicOn: () => micActive,
+        isConvOn: () => convMode,
+        isSpeakerOn,
+        syncSpeaker: renderSpeakerUI
+    };
+})();

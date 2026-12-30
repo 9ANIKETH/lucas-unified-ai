@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+
+    <title>STORAGE — LUCAS</title>
+
+    <link rel="stylesheet" href="../assets/css/main.css">
+
+    <style>
+        .storage-panel {
+            min-height: 100%;
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: var(--line) transparent;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .storage-panel .panel-body {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+        }
+
+        /* ---------- capacity ring ---------- */
+
+        .disk-wrap {
+            position: relative;
+            width: 126px;
+            height: 126px;
+            margin: 6px auto 8px;
+        }
+
+        .disk-wrap .ring {
+            width: 100%;
+            height: 100%;
+            transform: rotate(-90deg);
+            overflow: visible;
+        }
+
+        .ring circle {
+            fill: none;
+            stroke-width: 6;
+        }
+
+        .ring-track {
+            stroke: color-mix(in srgb, var(--line) 70%, var(--panel2));
+        }
+
+        .ring-fill {
+            stroke: var(--cyan);
+            stroke-linecap: round;
+            stroke-dasharray: 301.6;
+            stroke-dashoffset: 301.6;
+            animation: ringfill 1.5s cubic-bezier(.55, 0, .3, 1) .25s forwards;
+            filter: drop-shadow(0 0 5px color-mix(in srgb, var(--cyan) 60%, transparent));
+        }
+
+        .ring .sweep-g {
+            animation: ringspin 6.5s linear infinite;
+            transform-origin: 60px 60px;
+        }
+
+        .ring-sweep {
+            stroke: var(--accent);
+            stroke-linecap: round;
+            stroke-dasharray: 22 301.6;
+            opacity: .85;
+        }
+
+        @keyframes ringfill {
+            to { stroke-dashoffset: 226.2; }
+        }
+
+        @keyframes ringspin {
+            to { transform: rotate(360deg); }
+        }
+
+        .disk-mid {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+        }
+
+        .disk-mid strong {
+            font-size: 22px;
+            font-weight: bold;
+            letter-spacing: 1px;
+            color: var(--bright);
+            line-height: 1;
+        }
+
+        .disk-mid strong em {
+            font-style: normal;
+            font-size: 10px;
+            color: var(--dim);
+            letter-spacing: 1px;
+            margin-left: 3px;
+        }
+
+        .disk-mid span {
+            font-size: 8px;
+            letter-spacing: 1.5px;
+            color: var(--dim);
+            margin-top: 4px;
+        }
+
+        /* ---------- meter ---------- */
+
+        .meter.demo {
+            position: relative;
+            height: 7px;
+            margin: 4px 0 2px;
+        }
+
+        .meter.demo i {
+            position: relative;
+            width: var(--fill, 0%);
+            background: linear-gradient(180deg,
+                color-mix(in srgb, var(--cyan) 85%, #fff) 0%,
+                var(--cyan) 45%,
+                color-mix(in srgb, var(--cyan) 55%, var(--bg)) 100%);
+            box-shadow: 0 0 12px color-mix(in srgb, var(--cyan) 55%, transparent);
+            animation: meterfill 1.5s cubic-bezier(.55, 0, .3, 1) .1s both;
+            overflow: hidden;
+        }
+
+        .meter.demo i::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: repeating-linear-gradient(90deg,
+                transparent 0 6px,
+                rgba(0, 0, 0, .26) 6px 9px);
+            animation: stripes 0.9s linear infinite;
+        }
+
+        .meter.demo::after {
+            content: "";
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 34px;
+            left: -38px;
+            background: linear-gradient(100deg,
+                transparent,
+                rgba(255, 255, 255, .22),
+                transparent);
+            animation: sweep 2.3s ease-in-out infinite;
+        }
+
+        @keyframes meterfill {
+            from { width: 0; }
+            to { width: var(--fill, 0%); }
+        }
+
+        @keyframes stripes {
+            to { background-position: 9px 0; }
+        }
+
+        @keyframes sweep {
+            0% { left: -38px; }
+            60%, 100% { left: 105%; }
+        }
+
+        /* ---------- I/O chart ---------- */
+
+        .io {
+            display: block;
+            width: 100%;
+            height: 48px;
+            margin-top: 6px;
+        }
+
+        .io-legend {
+            display: flex;
+            justify-content: space-between;
+            font-size: 8px;
+            letter-spacing: 1.5px;
+            color: var(--dim);
+            margin-top: 2px;
+        }
+
+        .io-legend span::before {
+            content: "";
+            display: inline-block;
+            width: 6px;
+            height: 6px;
+            border-radius: 2px;
+            margin-right: 5px;
+            vertical-align: 1px;
+        }
+
+        .io-legend span:first-child::before {
+            background: var(--cyan);
+        }
+
+        .io-legend span:last-child::before {
+            background: var(--accent);
+        }
+
+        /* ---------- extra drives ---------- */
+
+        .meter.demo.green i {
+            background: linear-gradient(180deg,
+                color-mix(in srgb, var(--accent) 85%, #fff) 0%,
+                var(--accent) 45%,
+                color-mix(in srgb, var(--accent) 55%, var(--bg)) 100%);
+            box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent);
+        }
+
+        .meter.demo.swap i {
+            background: linear-gradient(180deg,
+                color-mix(in srgb, var(--dim) 85%, #fff) 0%,
+                var(--dim) 45%,
+                color-mix(in srgb, var(--dim) 55%, var(--bg)) 100%);
+            box-shadow: 0 0 8px color-mix(in srgb, var(--dim) 35%, transparent);
+        }
+
+        /* ---------- live I/O ---------- */
+
+        .io-live {
+            display: flex;
+            justify-content: space-between;
+            font-size: 8.5px;
+            letter-spacing: 1px;
+            color: var(--dim);
+            margin: 6px 0 2px;
+        }
+
+        .io-live b {
+            color: var(--cyan);
+            font-weight: normal;
+            font-size: 10px;
+        }
+
+        .io-live span:last-child b {
+            color: var(--accent);
+        }
+
+        /* ---------- sector scan ticker ---------- */
+
+        .scan-tick {
+            display: flex;
+            justify-content: space-between;
+            font-size: 8px;
+            letter-spacing: 1.5px;
+            color: var(--dim);
+            margin: 4px 0 2px;
+            font-family: "Cascadia Mono", monospace;
+        }
+
+        .scan-tick span:last-child {
+            color: var(--bright);
+        }
+
+        /* ---------- rows + status ---------- */
+
+        .row.anim {
+            animation: slidefade .5s ease both;
+            animation-delay: var(--d, 0s);
+        }
+
+        @keyframes slidefade {
+            from { opacity: 0; transform: translateY(5px); }
+            to { opacity: 1; transform: none; }
+        }
+
+        .live {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            color: var(--accent);
+            letter-spacing: 1px;
+        }
+
+        .live .dot {
+            width: 6px;
+            height: 6px;
+        }
+    </style>
+</head>
+
+<body data-panel="storage">
+
+    <section class="panel storage-panel">
+
+        <header class="panel-head">
+            STORAGE
+            <small>VIRTUAL</small>
+        </header>
+
+        <div class="panel-body">
+
+            <div class="disk-wrap">
+                <svg viewBox="0 0 120 120" class="ring">
+                    <circle class="ring-track" cx="60" cy="60" r="48"></circle>
+                    <circle class="ring-fill" cx="60" cy="60" r="48"></circle>
+                    <g class="sweep-g">
+                        <circle class="ring-sweep" cx="60" cy="60" r="48"></circle>
+                    </g>
+                </svg>
+                <div class="disk-mid">
+                    <strong><span id="diskUsed">0</span><em>GB</em></strong>
+                    <span>OF 512 GB</span>
+                </div>
+            </div>
+
+            <div class="row anim" style="--d:.05s">
+                <span>ROOT / NVME0</span>
+                <span>128 / 512 GB</span>
+            </div>
+
+            <div class="meter demo">
+                <i style="--fill:25%"></i>
+            </div>
+
+            <div class="row anim" style="--d:.08s">
+                <span>DATA / HDD2</span>
+                <span>900 / 2000 GB</span>
+            </div>
+
+            <div class="meter demo green">
+                <i style="--fill:45%"></i>
+            </div>
+
+            <div class="row anim" style="--d:.1s">
+                <span>SWAP / CACHE</span>
+                <span id="swapVal">12 / 64 GB</span>
+            </div>
+
+            <div class="meter demo swap">
+                <i style="--fill:19%"></i>
+            </div>
+
+            <canvas id="ioChart" class="io"></canvas>
+            <div class="io-legend">
+                <span>READ</span>
+                <span>WRITE</span>
+            </div>
+
+            <div class="io-live">
+                <span>READ <b id="ioRead">0.0</b> MB/s</span>
+                <span>WRITE <b id="ioWrite">0.0</b> MB/s</span>
+            </div>
+
+            <div class="scan-tick">
+                <span>SCAN</span>
+                <span id="sector">SECTOR 0x0000</span>
+            </div>
+
+            <div class="row anim" style="--d:.12s">
+                <span>FILESYSTEM</span>
+                <span>DEMO FS</span>
+            </div>
+
+            <div class="row anim" style="--d:.18s">
+                <span>STATUS</span>
+                <span class="live"><i class="dot"></i>MOUNTED</span>
+            </div>
+
+            <div class="row anim" style="--d:.22s">
+                <span>HEALTH</span>
+                <span class="live"><i class="dot"></i>NOMINAL</span>
+            </div>
+
+        </div>
+
+    </section>
+
+    <script>
+        (function () {
+            const cv = document.getElementById("ioChart");
+            if (!cv) return;
+
+            const ctx = cv.getContext("2d");
+            const N = 64;
+            const readA = new Uint8Array(N);
+            const writeA = new Uint8Array(N);
+
+            for (let i = 0; i < N; i++) {
+                readA[i] = 30;
+                writeA[i] = 20;
+            }
+
+            const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+            let W = 0, H = 0;
+
+            function resize() {
+                const rc = cv.getBoundingClientRect();
+                W = Math.max(1, rc.width);
+                H = Math.max(1, rc.height);
+                cv.width = Math.round(W * dpr);
+                cv.height = Math.round(H * dpr);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                ctx.clearRect(0, 0, W, H);
+            }
+
+            resize();
+            window.addEventListener("resize", resize);
+
+            if (window.ResizeObserver) {
+                new ResizeObserver(resize).observe(cv);
+            }
+
+            function rgba(hex, a) {
+                if (window.NXHELP && window.NXHELP.rgba) {
+                    try {
+                        return window.NXHELP.rgba(hex, a);
+                    } catch (e) { }
+                }
+
+                const h = String(hex).replace("#", "");
+                const n = parseInt(h, 16);
+                return "rgba(" + ((n >> 16) & 255) + "," +
+                    ((n >> 8) & 255) + "," +
+                    (n & 255) + "," + a + ")";
+            }
+
+            function cols() {
+                let c = "#00a4b3";
+                let a = "#3ddc84";
+
+                if (window.NXHELP && window.NXHELP.active) {
+                    const t = window.NXHELP.active();
+                    if (t) {
+                        if (t.cyan) c = t.cyan;
+                        if (t.accent) a = t.accent;
+                    }
+                }
+
+                return { c, a };
+            }
+
+            function pushSample() {
+                readA.copyWithin(0, 1);
+                writeA.copyWithin(0, 1);
+                readA[N - 1] = 16 + (Math.random() * 30 | 0);
+                writeA[N - 1] = 10 + (Math.random() * 24 | 0);
+            }
+
+            function draw() {
+                const { c, a } = cols();
+                const bw = W / N;
+                const half = H * 0.5;
+
+                ctx.clearRect(0, 0, W, H);
+
+                ctx.fillStyle = rgba(c, .25);
+                ctx.fillRect(0, half - 0.5, W, 1);
+
+                for (let i = 0; i < N; i++) {
+                    const x = i * bw + bw * 0.18;
+                    const bww = bw * 0.64;
+                    const last = i === N - 1;
+
+                    const rh = (readA[i] / 64) * half * 0.92;
+                    ctx.fillStyle = last ? rgba(c, 1) : rgba(c, .32);
+                    ctx.fillRect(x, half - rh, bww, rh);
+
+                    const wh = (writeA[i] / 64) * half * 0.92;
+                    ctx.fillStyle = last ? rgba(a, 1) : rgba(a, .24);
+                    ctx.fillRect(x, half, bww, wh);
+                }
+
+                ctx.fillStyle = rgba(c, .15);
+                ctx.fillRect((N - 1) * bw, 0, bw, H);
+            }
+
+            let last = 0;
+
+            function frame(ts) {
+                if (!document.hidden && ts - last > 90) {
+                    pushSample();
+                    last = ts;
+                }
+
+                draw();
+                requestAnimationFrame(frame);
+            }
+
+            if (window.NX) window.NX.on("theme", () => draw());
+            requestAnimationFrame(frame);
+
+            const used = document.getElementById("diskUsed");
+            const target = 128;
+            const t0 = performance.now();
+
+            function countUp(ts) {
+                const p = Math.min(1, (ts - t0) / 1400);
+                const eased = 1 - Math.pow(1 - p, 3);
+                used.textContent = Math.round(eased * target);
+                if (p < 1) requestAnimationFrame(countUp);
+                else used.textContent = target;
+            }
+
+            requestAnimationFrame(countUp);
+
+            /* live I/O readout + sector scan ticker */
+            const ioR = document.getElementById("ioRead");
+            const ioW = document.getElementById("ioWrite");
+            const swapV = document.getElementById("swapVal");
+            const sectorEl = document.getElementById("sector");
+            let sector = 0;
+
+            setInterval(() => {
+                if (document.hidden) return;
+
+                ioR.textContent = (40 + Math.random() * 220).toFixed(1);
+                ioW.textContent = (30 + Math.random() * 180).toFixed(1);
+
+                swapV.textContent = (12 + Math.random() * 3).toFixed(1) + " / 64 GB";
+
+                sector = (sector + 1 + Math.round(Math.random() * 4)) % 4096;
+                sectorEl.textContent =
+                    "SECTOR 0x" + sector.toString(16).toUpperCase().padStart(4, "0");
+            }, 1200);
+        })();
+    </script>
+
+    <script src="../assets/js/theme.js"></script>
+    <script src="../assets/js/bus.js"></script>
+    <script src="../assets/js/storage.js"></script>
+
+</body>
+
+</html>

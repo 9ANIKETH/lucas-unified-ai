@@ -1,0 +1,16 @@
+{
+  "name": "lucas-unified",
+  "private": true,
+  "version": "4.1.0",
+  "description": "LUCAS Unified Single-Server AI Command Center v4.1.0 (UI + Hologram AI + Multilingual Male Voice Control + Integrated 3D Earth + 41 Live OSINT APIs).",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "build:earth": "npm --prefix ./earth-engine exec vite build -- --base=/earth/",
+    "build": "npm run build:earth",
+    "check": "node --check server.mjs && node --check frontend/assets/js/voice.js && node --check frontend/assets/js/ai-agent.js && node --check frontend/assets/js/gev.js && node --check frontend/assets/js/traffic.js && node --check frontend/assets/js/terminal.js && node --check frontend/assets/js/shell.js && node --check frontend/assets/js/binary.js",
+    "docker:build": "docker compose build",
+    "docker:up": "docker compose up --build -d",
+    "docker:down": "docker compose down"
+  }
+}

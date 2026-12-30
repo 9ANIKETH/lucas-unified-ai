@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+
+    <title>TERMINAL — LUCAS</title>
+
+    <link rel="stylesheet" href="../assets/css/main.css">
+
+    <style>
+        .terminal {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 100%;
+        }
+
+        .terminal .panel-head {
+            padding: 0 10px 0 0;
+            min-height: 37px;
+            gap: 8px;
+        }
+
+        .terminal .panel-head small {
+            white-space: nowrap;
+            flex: 0 0 auto;
+        }
+
+        .tabs {
+            display: flex;
+            align-self: stretch;
+            min-width: 0;
+            overflow-x: auto;
+            scrollbar-width: none;
+        }
+
+        .tabs::-webkit-scrollbar {
+            display: none;
+        }
+
+        .tab {
+            padding: 10px 12px;
+            border-right: 1px solid var(--line);
+            font-size: 9px;
+            cursor: pointer;
+            white-space: nowrap;
+            color: var(--dim);
+        }
+
+        .tab:hover {
+            color: var(--bright);
+        }
+
+        .tab.active {
+            background: color-mix(in srgb, var(--panel2) 85%, var(--panel));
+            color: var(--bright);
+            border-top: 2px solid var(--cyan);
+            padding-top: 8px;
+        }
+
+        .ascii {
+            font-size: clamp(8px, .85vw, 13px);
+            line-height: 1.15;
+            margin: 0;
+            padding: 12px 20px 0;
+            color: var(--bright);
+            white-space: pre;
+            flex: 0 0 auto;
+        }
+
+        .terminal-view {
+            padding: 0 20px 18px;
+            flex: 1;
+            overflow-y: auto;
+            min-height: 0;
+            scrollbar-width: thin;
+            scrollbar-color: var(--line) transparent;
+        }
+
+        .log-line {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            margin: 5px 0;
+            font-size: 12px;
+        }
+
+        .log-line.muted {
+            color: var(--dim);
+        }
+
+        .log-line.success {
+            color: var(--accent);
+        }
+
+        .log-line.warning {
+            color: var(--warn);
+        }
+
+        .log-line.command {
+            color: var(--bright);
+            margin-top: 15px;
+        }
+
+        .prompt-wrap {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            margin-top: 12px;
+        }
+
+        .prompt {
+            color: var(--accent);
+            white-space: nowrap;
+        }
+
+        #command {
+            background: transparent;
+            border: 0;
+            outline: none;
+            color: var(--bright);
+            padding: 4px 0;
+            width: 100%;
+            min-width: 0;
+            caret-color: var(--cyan);
+        }
+    </style>
+</head>
+
+<body data-panel="terminal">
+
+    <section class="panel terminal">
+
+        <div class="panel-head">
+
+            <div class="tabs" id="shellTabs">
+                <span class="tab active" data-tab="0">01 — TERMINAL</span>
+                <span class="tab" data-tab="1">02 — READY</span>
+                <span class="tab" data-tab="2">03 — READY</span>
+                <span class="tab" data-tab="3">04 — READY</span>
+                <span class="tab" data-tab="4">05 — READY</span>
+            </div>
+
+            <small>UTF-8</small>
+
+        </div>
+
+
+        <pre class="ascii">
+█╗      ██╗   ██╗███████╗  █████╗ ███████╗       █████╗ ██╗
+██║     ██║   ██║██╔════╝ ██╔══██╗██╔════╝      ██╔══██╗██║
+██║     ██║   ██║██║      ███████║███████╗      ███████║██║
+██║     ██║   ██║██║      ██╔══██║╚════██║      ██╔══██║██║
+███████╗╚██████╔╝╚██████╗ ██║  ██║███████║      ██║  ██║██║
+╚══════╝ ╚═════╝ ╚═════╝╚═╝  ╚═╝╚══════╝      ╚═╝  ╚═╝╚═╝
+</pre>
+
+        <div class="terminal-view" id="terminalView">
+
+            <div id="output"></div>
+
+            <form id="commandForm" class="prompt-wrap">
+
+                <label for="command" class="prompt" id="promptLabel">
+                    Lucas-AI@user:~$
+                </label>
+
+                <input id="command" spellcheck="false" autocapitalize="off" autocomplete="off" />
+
+            </form>
+
+        </div>
+
+    </section>
+
+
+    <script src="../assets/js/fsdata.js"></script>
+    <script src="../assets/js/theme.js"></script>
+    <script src="../assets/js/bus.js"></script>
+    <script src="../assets/js/audio.js"></script>
+    <script src="../assets/js/terminal.js"></script>
+
+</body>
+
+</html>

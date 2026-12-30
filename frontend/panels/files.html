@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+
+    <title>FILE EXPLORER — LUCAS</title>
+
+    <link rel="stylesheet" href="../assets/css/main.css">
+
+    <style>
+        .files-panel {
+            min-height: 100%;
+            overflow: hidden;
+        }
+
+        .files-panel .panel-head {
+            min-height: 36px;
+            padding: 6px 10px;
+        }
+
+        .file-path {
+            font-size: 10px;
+            color: var(--dim);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 250px;
+            text-align: right;
+        }
+
+        .fs-toolbar {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            padding: 4px 10px;
+            border-bottom: 1px solid var(--line);
+        }
+
+        .fs-toolbar button {
+            padding: 4px 9px;
+            font-size: 9px;
+            letter-spacing: 1px;
+        }
+
+        .file-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 5px;
+            padding: 6px;
+        }
+
+        .file {
+            border: 1px solid transparent;
+            padding: 4px 2px;
+            text-align: center;
+            font-size: 9.5px;
+            color: var(--dim);
+            animation: fileIn .45s ease both;
+            animation-delay: var(--d, 0s);
+            transition:
+                transform .18s ease,
+                box-shadow .18s ease,
+                border-color .18s ease,
+                background .18s ease;
+        }
+
+        .file:hover {
+            border-color: var(--cyan);
+            background: color-mix(in srgb, var(--panel2) 85%, var(--panel));
+            color: var(--bright);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 14px color-mix(in srgb, var(--cyan) 16%, transparent);
+        }
+
+        .file.hit {
+            animation: fileHit .3s ease;
+        }
+
+        @keyframes fileIn {
+            from {
+                opacity: 0;
+                transform: translateY(6px);
+            }
+            to {
+                opacity: 1;
+                transform: none;
+            }
+        }
+
+        @keyframes fileHit {
+            0% { transform: scale(1); }
+            45% { transform: scale(.88); }
+            100% { transform: scale(1); }
+        }
+
+        .file svg {
+            display: block;
+            margin: 0 auto 3px;
+            width: 22px;
+            height: 20px;
+            stroke: var(--cyan);
+            fill: color-mix(in srgb, var(--cyan) 7%, transparent);
+            stroke-width: 1.4;
+        }
+
+        .file .thumb {
+            width: 22px;
+            height: 20px;
+            margin: 0 auto 3px;
+            border: 1px solid var(--line);
+            background:
+                radial-gradient(circle at 40% 40%,
+                    var(--cyan) 0 4px, transparent 5px);
+        }
+
+        .empty-hint {
+            padding: 20px;
+            text-align: center;
+            font-size: 9px;
+            letter-spacing: 2px;
+            color: var(--dim);
+        }
+    </style>
+</head>
+
+<body data-panel="files">
+
+    <section class="panel files-panel">
+
+        <div class="panel-head">
+
+            FILE
+
+            <span class="file-path" id="fsPath">
+                /home/guest/
+            </span>
+
+        </div>
+
+        <div class="fs-toolbar">
+
+            <button id="fsUp" type="button">↑ BACK</button>
+
+            <button id="fsDrives" type="button">DRIVES</button>
+
+        </div>
+
+        <div class="file-grid" id="files"></div>
+
+    </section>
+
+
+    <script src="../assets/js/fsdata.js"></script>
+    <script src="../assets/js/theme.js"></script>
+    <script src="../assets/js/bus.js"></script>
+    <script src="../assets/js/audio.js"></script>
+    <script src="../assets/js/files.js"></script>
+
+</body>
+
+</html>

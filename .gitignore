@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+.gev-cache/
+.gev-logs/
+earth-engine/node_modules/
+earth-engine/.env
+earth-engine/.env.*
+earth-engine/.gev-cache/
+earth-engine/.gev-logs/
+earth-engine/dist/
+node_modules/
+k8s/secret.yaml
+check.mp4
+*.log
+.DS_Store

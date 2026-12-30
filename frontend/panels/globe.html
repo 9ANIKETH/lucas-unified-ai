@@ -1,0 +1,1336 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+
+    <title>GLOBAL UPLINK — LUCAS</title>
+
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+    <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+
+    <link rel="stylesheet" href="../assets/css/main.css">
+
+    <style>
+        html,
+        body {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: var(--bg);
+        }
+
+        /* single GLOBAL container — earth rendered straight inside */
+        .global-box {
+            position: fixed;
+            inset: 0;
+            overflow: hidden;
+            touch-action: none;
+            cursor: grab;
+            border: 1px solid var(--line);
+            box-shadow:
+                0 0 28px color-mix(in srgb, var(--glow) 26%, transparent),
+                inset 0 0 18px color-mix(in srgb, var(--glow) 12%, transparent);
+            background:
+                radial-gradient(circle at 50% 44%,
+                    color-mix(in srgb, var(--glow) 50%, var(--bg)) 0%,
+                    var(--bg) 62%,
+                    color-mix(in srgb, var(--bg) 80%, #000) 100%);
+        }
+
+        .global-box.rotating {
+            cursor: grabbing;
+        }
+
+        .global-head {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 700;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 12px;
+            box-sizing: border-box;
+            border-bottom: 1px solid var(--line);
+            font-size: 10px;
+            font-weight: bold;
+            letter-spacing: 1.5px;
+            color: var(--bright);
+            background: color-mix(in srgb, var(--panel) 90%, transparent);
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
+        .global-head small {
+            font-size: 9px;
+            color: var(--dim);
+            letter-spacing: 0;
+        }
+
+        #geoSearch {
+            flex: 0 1 190px;
+            min-width: 90px;
+            height: 20px;
+            padding: 0 8px;
+            box-sizing: border-box;
+            font: 9px/1 "Share Tech Mono", Consolas, monospace;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+            color: var(--bright);
+            background: color-mix(in srgb, var(--bg) 78%, transparent);
+            border: 1px solid var(--line);
+            outline: none;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+
+        #geoSearch::placeholder {
+            color: var(--dim);
+        }
+
+        #geoSearch:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 8px color-mix(in srgb, var(--glow) 60%, transparent);
+        }
+
+        #geoSearch.error {
+            border-color: var(--warn);
+            animation: searcherr .5s ease-in-out 2;
+        }
+
+        @keyframes searcherr {
+            0%, 100% { opacity: 1; }
+            50% { opacity: .35; }
+        }
+
+        .global-head i {
+            font-style: normal;
+            font-size: 6px;
+            color: var(--accent);
+            animation: tglow 2.4s ease-in-out infinite;
+        }
+
+        @keyframes tglow {
+            0%, 100% { opacity: .35; }
+            50% { opacity: 1; }
+        }
+
+        /* real-map layer (fades in while diving) */
+        .map-layer {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            top: 44px;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        #map {
+            position: absolute;
+            inset: 0;
+            background: transparent;
+        }
+
+        .leaflet-container {
+            background: transparent;
+        }
+
+        .global-box .leaflet-container,
+        .global-box.map-cursor .leaflet-container {
+            cursor: grab !important;
+        }
+
+        .global-box .leaflet-container:active,
+        .global-box.map-cursor .leaflet-container:active {
+            cursor: grabbing !important;
+        }
+
+        .leaflet-tile-pane.tiles-invert img {
+            filter: invert(1) hue-rotate(185deg) saturate(.82) brightness(.9) contrast(.95);
+        }
+
+        .leaflet-tile-pane.tiles-invert-sat img {
+            filter: saturate(.8) contrast(.95) brightness(.82);
+        }
+
+        /* satellite tinted to the active theme (sits above tiles,
+           below markers) */
+        .sat-tint {
+            position: absolute;
+            inset: 0;
+            z-index: 300;
+            pointer-events: none;
+            mix-blend-mode: color;
+            background: color-mix(in srgb, var(--accent) 32%, var(--bg) 68%);
+            opacity: 0;
+            transition: opacity .3s ease;
+        }
+
+        .global-box.sat-on .sat-tint {
+            opacity: 1;
+        }
+
+        .leaflet-control-attribution {
+            font-size: 8px;
+            background: color-mix(in srgb, var(--panel) 88%, transparent) !important;
+            color: var(--dim) !important;
+        }
+
+        .leaflet-control-attribution a {
+            color: var(--dim) !important;
+        }
+
+        /* animated Earth (orbit layer) */
+        #earthView {
+            position: absolute;
+            left: 0;
+            top: 44px;
+            width: auto;
+            height: auto;
+            display: block;
+            transform-origin: 50% 50%;
+            pointer-events: none;
+        }
+
+        /* ---------- HUD (shared) ---------- */
+
+        .orbit-btn {
+            position: absolute;
+            left: 8px;
+            bottom: 8px;
+            z-index: 600;
+            padding: 4px 8px;
+            font-size: 8px;
+            letter-spacing: 1.5px;
+            color: var(--accent);
+            background: color-mix(in srgb, var(--panel) 92%, transparent);
+            border-color: var(--line);
+            display: none;
+        }
+
+        .orbit-btn.on {
+            display: block;
+        }
+
+        .zoom-ctrl {
+            position: absolute;
+            right: 8px;
+            bottom: 8px;
+            z-index: 600;
+            display: none;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .global-box.map-zoom .zoom-ctrl {
+            display: flex;
+        }
+
+        .zoom-ctrl button {
+            width: 22px;
+            height: 22px;
+            padding: 0;
+            font-size: 13px;
+            line-height: 1;
+            color: var(--bright);
+            background: color-mix(in srgb, var(--panel) 92%, transparent);
+            border-color: var(--line);
+        }
+
+        .zoom-ctrl button:hover {
+            color: var(--accent);
+            border-color: var(--accent);
+            box-shadow: 0 0 8px color-mix(in srgb, var(--glow) 60%, transparent);
+        }
+
+        #satBtn {
+            font-size: 12px;
+            color: var(--bright);
+        }
+
+        .global-box.sat-on #satBtn {
+            color: var(--accent);
+            border-color: var(--accent);
+            box-shadow: 0 0 10px color-mix(in srgb, var(--glow) 75%, transparent);
+        }
+
+        .loc-chip {
+            position: absolute;
+            left: 8px;
+            top: 42px;
+            z-index: 620;
+            max-width: 74%;
+            background: color-mix(in srgb, var(--panel) 96%, transparent);
+            border: 1px solid var(--cyan);
+            padding: 6px 8px;
+            font-size: 9px;
+            letter-spacing: .5px;
+            color: var(--bright);
+            transform: translateY(-10px);
+            opacity: 0;
+            transition: transform .25s ease, opacity .25s ease;
+            pointer-events: none;
+            margin-right: 40px;
+        }
+
+        .loc-chip.on {
+            transform: translateY(0);
+            opacity: 1;
+        }
+
+        .loc-chip b {
+            display: block;
+            font-size: 11px;
+            letter-spacing: 1px;
+            color: var(--cyan);
+            margin-bottom: 2px;
+        }
+
+        .loc-chip span {
+            display: block;
+            color: var(--dim);
+            font-size: 8px;
+            letter-spacing: 1px;
+            margin-top: 2px;
+        }
+
+        .loc-chip .lc-type {
+            color: var(--accent);
+        }
+
+        .pin-dot {
+            display: block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--bright);
+            box-shadow: 0 0 8px color-mix(in srgb, var(--bright) 65%, transparent);
+        }
+
+        .leaflet-tooltip.luc-tip {
+            background: color-mix(in srgb, var(--panel) 96%, transparent);
+            border: 1px solid var(--line);
+            color: var(--bright);
+            font-size: 9px;
+            letter-spacing: 1px;
+            box-shadow: none;
+            border-radius: 0;
+        }
+
+        .leaflet-tooltip.luc-tip::before {
+            border-top-color: var(--line);
+        }
+
+        .leaflet-interactive.luc-pin-dot {
+            fill: var(--accent);
+        }
+    </style>
+</head>
+
+<body data-panel="globe">
+
+    <div class="global-box" id="mapRoot">
+
+        <header class="panel-head global-head">
+            GLOBAL UPLINK
+            <input id="geoSearch" type="text"
+                placeholder="SEARCH LOCATION" autocomplete="off" spellcheck="false">
+            <i>●</i>
+        </header>
+
+        <div class="map-layer" id="mapLayer">
+            <div id="map"></div>
+            <div class="sat-tint" id="satTint"></div>
+        </div>
+
+        <canvas id="earthView"></canvas>
+
+        <div class="orbit-btn" id="orbitBtn">⟲ ORBIT</div>
+
+        <div class="zoom-ctrl" id="zoomCtrl">
+            <button type="button" id="satBtn" title="satellite / dark">☾</button>
+            <button type="button" id="zoomIn">+</button>
+            <button type="button" id="zoomOut">−</button>
+        </div>
+
+        <div class="loc-chip" id="locChip">
+            <b id="lcName">—</b>
+            <span class="lc-type" id="lcType">—</span>
+            <span id="lcAddr">—</span>
+            <span id="lcCoord">—</span>
+        </div>
+
+    </div>
+
+    <script src="../assets/js/theme.js"></script>
+    <script src="../assets/js/bus.js"></script>
+
+    <script>
+        /* =========================================================
+           LUCAS — Global Uplink
+           Animated 3D Earth (orbit) + real map (Leaflet, Esri dark).
+           Scroll in  -> dive to live map at the current location.
+           Scroll out -> return to orbit. Click resolves location.
+        ========================================================= */
+
+        (function () {
+            "use strict";
+
+            const root = document.getElementById("map");
+            const earthView = document.getElementById("earthView");
+            const mapLayer = document.getElementById("mapLayer");
+            const orbitBtn = document.getElementById("orbitBtn");
+            const reducedMotion =
+                matchMedia("(prefers-reduced-motion: reduce)");
+
+            let mode = "orbit";      // orbit | map
+            let busy = false;
+
+            /* ---- google-earth style camera ---- */
+            const DIVE_IN = 0.42;    // map begins to fade in
+            const DIVE_FULL = 0.90;  // globe gone, map owns view
+            const DIVE_MAX = 22;     // deepest camera units
+            let camCur = 0;          // smoothed camera depth
+            let camTarget = 0;       // requested camera depth
+            let mapSeeded = false;   // map has been centered once
+            let panEnabled = false;  // map drag available mid-dive
+            let divePoint = null;    // [lat, lon]
+            let earthTilt = -8;      // t
+
+            /* ================= real map (leaflet) ================= */
+
+            let map = null;
+            let baseLayer = null;
+            let activeLayer = null;
+            let tried = 0;
+            let FALLBACKS = [];
+            let gStreetLayer = null;
+            let gSatLayer = null;
+            let gPreferred = null;
+
+            if (root && typeof L !== "undefined" && L.map) {
+                map = L.map(root, {
+                    zoomControl: false,
+                    attributionControl: false,
+                    minZoom: 2,
+                    maxZoom: 19,
+                    worldCopyJump: true,
+                    zoomSnap: 0,
+                    zoomDelta: 1,
+                    zoomAnimation: false,
+                    scrollWheelZoom: false,
+                    dragging: false,
+                    touchZoom: false,
+                    doubleClickZoom: false,
+                    boxZoom: false,
+                    keyboard: false
+                }).setView([20, 0], 2);
+
+                FALLBACKS = [];
+
+                // Google API key removed.
+                // Google tile connection removed entirely.
+                // Google layer push removed.
+
+                const esriImageryLayer = L.tileLayer(
+                    "https://server.arcgisonline.com/ArcGIS/rest/services/" +
+                    "World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+                    maxZoom: 19,
+                    className: "tiles-invert-sat",
+                    attribution: "Imagery &copy; Esri"
+                });
+                FALLBACKS.push(esriImageryLayer);
+
+                const wikiLayer = L.tileLayer(
+                    "https://maps.wikimedia.org/osm-intl/{z}/{x}/{y}.png", {
+                    maxZoom: 19,
+                    className: "tiles-invert",
+                    attribution:
+                        '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
+                });
+                FALLBACKS.push(wikiLayer);
+
+                const esriStreetLayer = L.tileLayer(
+                    "https://server.arcgisonline.com/ArcGIS/rest/services/" +
+                    "World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+                    maxZoom: 19,
+                    className: "tiles-invert",
+                    attribution: "&copy; Esri"
+                });
+                FALLBACKS.push(esriStreetLayer);
+
+                const osmLayer = L.tileLayer(
+                    "https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+                    maxZoom: 19,
+                    className: "tiles-invert",
+                    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>'
+                });
+                FALLBACKS.push(osmLayer);
+
+                const topoLayer = L.tileLayer(
+                    "https://tile.opentopomap.org/{z}/{x}/{y}.png", {
+                    maxZoom: 19,
+                    className: "tiles-invert",
+                    attribution:
+                        '&copy; <a href="https://opentopomap.org/">OpenTopoMap</a>'
+                });
+                FALLBACKS.push(topoLayer);
+
+                baseLayer = FALLBACKS[0];
+                gStreetLayer = esriStreetLayer; // Google layer removed
+                gSatLayer = esriImageryLayer;
+                gPreferred = baseLayer;
+                activeLayer = baseLayer;
+                activeLayer.addTo(map);
+                tried = 0;
+
+                function tryFallback() {
+                    if (tried >= FALLBACKS.length - 1) return;
+
+                    map.removeLayer(activeLayer);
+                    tried += 1;
+                    activeLayer = FALLBACKS[tried];
+                    activeLayer.addTo(map);
+                }
+
+                FALLBACKS.forEach((layer) => {
+                    layer.on("tileerror", tryFallback);
+                });
+
+                /* ---------- map pins ---------- */
+
+                const CITIES = [
+                    ["NEW YORK", 40.71, -74.01],
+                    ["LONDON", 51.51, -0.13],
+                    ["PARIS", 48.86, 2.35],
+                    ["MOSCOW", 55.76, 37.62],
+                    ["DUBAI", 25.20, 55.27],
+                    ["MUMBAI", 19.08, 72.88],
+                    ["NEW DELHI", 28.61, 77.21],
+                    ["BANGKOK", 13.76, 100.50],
+                    ["HONG KONG", 22.32, 114.17],
+                    ["TOKYO", 35.68, 139.69],
+                    ["KOLKATA", 22.57, 88.36],
+                    ["DHAKA", 23.81, 90.41],
+                    ["SYDNEY", -33.87, 151.21],
+                    ["SAO PAULO", -23.55, -46.63],
+                    ["CAPE TOWN", -33.92, 18.42]
+                ];
+
+                CITIES.forEach((city) => {
+                    const icon = L.divIcon({
+                        className: "",
+                        html: '<i class="pin-dot"></i>',
+                        iconSize: [8, 8],
+                        iconAnchor: [4, 4]
+                    });
+
+                    L.marker([city[1], city[2]], { icon: icon, title: city[0] })
+                        .bindTooltip(city[0], {
+                            className: "luc-tip",
+                            direction: "top",
+                            offset: [0, -4]
+                        })
+                        .addTo(map);
+                });
+
+                map.on("click", resolveLocation);
+            }
+
+            /* ================= animated earth (orbit) ================= */
+
+            function getCtx() {
+                return earthView.getContext("2d");
+            }
+
+            let ectx = null;
+            let W = 0, H = 0, DPR = 1;
+            let projection = null;
+            let path = null;
+            let worldMesh = null;
+            let starsCanvas = null;
+            let shellCanvas = null;
+            let earthAngle = -8;
+            let lastFrame = 0;
+
+            const tint = () => (window.NXHELP && window.NXHELP.active && window.NXHELP.active());
+            const mix = (a, b, k) => (window.NXHELP && window.NXHELP.mix ? window.NXHELP.mix(a, b, k) : "#000");
+            const rgba = (h, a) => (window.NXHELP && window.NXHELP.rgba ? window.NXHELP.rgba(h, a) : "rgba(0,0,0,0)");
+
+            /* real continents — load actual world land topology */
+            (function loadLand() {
+                if (!window.topojson || !window.d3) return;
+
+                d3.json("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json")
+                    .then((topology) => {
+                        worldMesh = topojson.feature(
+                            topology, topology.objects.countries
+                        );
+
+                        drawShell();
+                        drawEarth(performance.now());
+                    })
+                    .catch(() => {
+                        worldMesh = null;
+                    });
+            })();
+
+            function earthShades() {
+                const t = tint();
+                const c = t ? t.cyan : "#00a4b3";
+                const bg = t ? t.bg : "#05121a";
+
+                return {
+                    oceanTop: mix("#3a78b0", c, .18),
+                    oceanMid: mix("#16486e", c, .13),
+                    oceanDeep: mix("#0a2c48", c, .09),
+                    oceanEdge: bg,
+                    land: mix(mix("#8fb07a", "#b59a68", .4), c, .12),
+                    landLight: mix(mix("#b7c98a", "#c9b184", .4), c, .1),
+                    landDark: mix(mix("#5b7a55", "#6b5a3f", .4), c, .1)
+                };
+            }
+
+            function activeColor() {
+                const t = tint();
+                return t && t.cyan ? t.cyan : "#00a4b3";
+            }
+
+            function makeLayer() {
+                const layer = document.createElement("canvas");
+                layer.width = Math.round(W * DPR);
+                layer.height = Math.round(H * DPR);
+                const layerCtx = layer.getContext("2d");
+                layerCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+                return { layer, layerCtx };
+            }
+
+            function buildStars() {
+                const { layer, layerCtx: s } = makeLayer();
+                s.clearRect(0, 0, W, H);
+
+                const count = Math.round((W * H) / 4200);
+
+                for (let i = 0; i < count; i++) {
+                    s.globalAlpha = Math.random() * .55 + .15;
+                    s.fillStyle = "#ffffff";
+                    s.beginPath();
+                    s.arc(Math.random() * W, Math.random() * H, Math.random() * .9 + .25, 0, Math.PI * 2);
+                    s.fill();
+                }
+
+                s.globalAlpha = 1;
+                starsCanvas = layer;
+            }
+
+            function drawShell() {
+                const { layer, layerCtx: s } = makeLayer();
+                s.clearRect(0, 0, W, H);
+
+                const cx = W / 2;
+                const cy = H / 2;
+                const radius = projection.scale();
+                const color = activeColor();
+                const shades = earthShades();
+
+                const glow = s.createRadialGradient(cx, cy, radius * .72, cx, cy, radius * 1.35);
+                glow.addColorStop(0, color + "14");
+                glow.addColorStop(.65, color + "08");
+                glow.addColorStop(1, color + "00");
+
+                s.fillStyle = glow;
+                s.fillRect(0, 0, W, H);
+
+                const ocean = s.createRadialGradient(
+                    cx - radius * .38, cy - radius * .42, radius * .05,
+                    cx, cy, radius * 1.08
+                );
+
+                ocean.addColorStop(0, shades.oceanTop);
+                ocean.addColorStop(.42, shades.oceanMid);
+                ocean.addColorStop(.78, shades.oceanDeep);
+                ocean.addColorStop(1, shades.oceanEdge);
+
+                s.beginPath();
+                path({ type: "Sphere" });
+                s.fillStyle = ocean;
+                s.fill();
+
+                s.globalAlpha = 1;
+                shellCanvas = layer;
+            }
+
+            function lineAtLat(lat) {
+                const coords = [];
+
+                for (let lon = -180; lon <= 180; lon += 1.5) {
+                    coords.push([lon, lat]);
+                }
+
+                return { type: "LineString", coordinates: coords };
+            }
+
+            const pingPts = [
+                [40.71, -74.01], [51.51, -0.13], [48.86, 2.35],
+                [55.76, 37.62], [25.20, 55.27], [19.08, 72.88],
+                [28.61, 77.21], [13.76, 100.50], [35.68, 139.69],
+                [-33.87, 151.21], [-23.55, -46.63], [-33.92, 18.42],
+                [22.57, 88.36], [23.81, 90.41]
+            ];
+
+            const LINKS = [
+                [0, 1], [2, 3], [4, 5], [6, 7], [9, 10], [12, 13]
+            ];
+
+            function drawEarth(time) {
+                if (!ectx || !W || !H) return;
+
+                const cx = W / 2;
+                const cy = H / 2;
+                const radius = projection.scale();
+                const color = activeColor();
+
+                ectx.clearRect(0, 0, W, H);
+
+                if (starsCanvas) ectx.drawImage(starsCanvas, 0, 0, W, H);
+                if (shellCanvas) ectx.drawImage(shellCanvas, 0, 0, W, H);
+
+                const graticule = d3.geoGraticule().step([15, 15]);
+
+                ectx.beginPath();
+                path(graticule());
+                ectx.strokeStyle = color;
+                ectx.globalAlpha = .05;
+                ectx.lineWidth = .4;
+                ectx.stroke();
+                ectx.globalAlpha = 1;
+
+                [-23.44, 23.44].forEach((lat) => {
+                    ectx.beginPath();
+                    path(lineAtLat(lat));
+                    ectx.strokeStyle = color;
+                    ectx.globalAlpha = .04;
+                    ectx.lineWidth = .4;
+                    ectx.stroke();
+                });
+
+                ectx.globalAlpha = 1;
+
+                if (worldMesh) {
+                    const geoToPath = d3.geoPath(projection);
+                    const landShape = new Path2D(geoToPath(worldMesh));
+                    const shades = earthShades();
+
+                    ectx.save();
+                    ectx.clip(landShape);
+
+                    ectx.fillStyle = shades.land;
+                    ectx.globalAlpha = .92;
+                    ectx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+
+                    const relief = ectx.createLinearGradient(
+                        cx - radius, cy - radius,
+                        cx + radius, cy + radius
+                    );
+
+                    relief.addColorStop(0, rgba(shades.landLight, .55));
+                    relief.addColorStop(.55, rgba(shades.land, 0));
+                    relief.addColorStop(1, rgba(shades.landDark, .6));
+
+                    ectx.fillStyle = relief;
+                    ectx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+                    ectx.restore();
+
+                    ectx.strokeStyle = color;
+                    ectx.globalAlpha = .08;
+                    ectx.lineWidth = 2.5;
+                    ectx.stroke(landShape);
+
+                    ectx.globalAlpha = .45;
+                    ectx.lineWidth = .5;
+                    ectx.stroke(landShape);
+                    ectx.globalAlpha = 1;
+                }
+
+                /* limb shading */
+                ectx.save();
+                ectx.beginPath();
+                path({ type: "Sphere" });
+                ectx.clip();
+
+                const limb = ectx.createRadialGradient(
+                    cx + radius * .18, cy - radius * .30, radius * .12,
+                    cx, cy, radius * 1.05
+                );
+
+                limb.addColorStop(0, "rgba(0,0,0,0)");
+                limb.addColorStop(.62, "rgba(0,0,0,0)");
+                limb.addColorStop(.84, "rgba(0,0,0,.10)");
+                limb.addColorStop(1, "rgba(0,0,0,.40)");
+
+                ectx.fillStyle = limb;
+                ectx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+
+                /* city pings */
+                const tick = (time || 0) * .8;
+
+                for (let k = 0; k < pingPts.length; k++) {
+                    const c = pingPts[k];
+                    if (!isVisible(c[1], c[0])) continue;
+
+                    const point = projection([c[1], c[0]]);
+                    if (!point) continue;
+
+                    const ph = ((tick + k * 113) % 1200) / 1200;
+
+                    ectx.beginPath();
+                    ectx.arc(point[0], point[1], 1.2 + ph * 2.2, 0, Math.PI * 2);
+                    ectx.strokeStyle = color;
+                    ectx.globalAlpha = (1 - ph) * .3;
+                    ectx.lineWidth = .7;
+                    ectx.stroke();
+
+                    ectx.beginPath();
+                    ectx.arc(point[0], point[1], 1.1, 0, Math.PI * 2);
+                    ectx.fillStyle = color;
+                    ectx.globalAlpha = .7;
+                    ectx.fill();
+                    ectx.globalAlpha = 1;
+                }
+
+                /* uplink beams */
+                const beamDash = -((time || 0) * .035) % 6.5;
+
+                for (let k = 0; k < LINKS.length; k++) {
+                    const ca = pingPts[LINKS[k][0]];
+                    const cb = pingPts[LINKS[k][1]];
+
+                    if (!isVisible(ca[1], ca[0]) || !isVisible(cb[1], cb[0])) continue;
+
+                    const interp = d3.geoInterpolate([ca[1], ca[0]], [cb[1], cb[0]]);
+
+                    ectx.beginPath();
+
+                    let started = false;
+
+                    for (let i = 0; i <= 28; i++) {
+                        const pt = projection(interp(i / 28));
+
+                        if (!pt) {
+                            started = false;
+                            continue;
+                        }
+
+                        if (started) ectx.lineTo(pt[0], pt[1]);
+                        else { ectx.moveTo(pt[0], pt[1]); started = true; }
+                    }
+
+                    ectx.setLineDash([1.2, 5.3]);
+                    ectx.lineDashOffset = beamDash;
+                    ectx.strokeStyle = color + "26";
+                    ectx.globalAlpha = .5;
+                    ectx.lineWidth = .5;
+                    ectx.stroke();
+                }
+
+                ectx.setLineDash([]);
+                ectx.globalAlpha = 1;
+
+                /* equator */
+                ectx.beginPath();
+                path(lineAtLat(0));
+                ectx.strokeStyle = color;
+                ectx.globalAlpha = .25;
+                ectx.lineWidth = .7;
+                ectx.stroke();
+                ectx.globalAlpha = 1;
+
+                ectx.restore();
+            }
+
+            function isVisible(lon, lat) {
+                const center = projection.invert([W / 2, H / 2]);
+                return d3.geoDistance([lon, lat], center) <= Math.PI / 2;
+            }
+
+            function getEarthCenter() {
+                const [lon, lat] = projection.invert([W / 2, H / 2]);
+                return [lat, lon];
+            }
+
+            function resizeEarth() {
+                const rc = root.parentElement.getBoundingClientRect();
+
+                W = Math.max(1, rc.width);
+                H = Math.max(1, rc.height);
+                DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+                earthView.width = Math.round(W * DPR);
+                earthView.height = Math.round(H * DPR);
+
+                /* pin the element box exactly to the visible area so the
+                   globe draws dead-centre and fully visible */
+                earthView.style.width = W + "px";
+                earthView.style.height = H + "px";
+
+                ectx = getCtx();
+                ectx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+                const radius = Math.min(W, H) * .39;
+
+                projection = d3.geoOrthographic()
+                    .precision(.2)
+                    .clipAngle(90)
+                    .translate([W / 2, H / 2])
+                    .scale(radius)
+                    .rotate([earthAngle, earthTilt, 0]);
+
+                path = d3.geoPath(projection, ectx);
+
+                buildStars();
+                drawShell();
+            }
+
+            function orbitFrame(time) {
+                /* freeze at the very first scroll, spin again only in full
+                   orbit (zoomed all the way out) */
+                const spinning =
+                    camTarget < .01 &&      // no dive in progress
+                    camCur < .2 &&          // camera fully returned
+                    !document.hidden &&
+                    !reducedMotion.matches &&
+                    !drag;
+
+                if (spinning) earthAngle += .15;
+
+                cameraStep();
+
+                if (projection) {
+                    projection.rotate([earthAngle, earthTilt, 0]);
+
+                    if (mode === "orbit" || camCur > 0) {
+                        drawEarth(time);
+                    }
+                }
+
+                requestAnimationFrame(orbitFrame);
+            }
+
+            /* ================= earth↔map transitions ================= */
+
+            /* ================= google-earth camera ================= */
+
+            function enableMap() {
+                if (!map || map._enabledInteractions) return;
+                map._enabledInteractions = true;
+
+                map.dragging.enable();
+                map.touchZoom.enable();
+                map.doubleClickZoom.enable();
+                map.boxZoom.enable();
+                map.keyboard.enable();
+            }
+
+            function disableMap() {
+                if (!map || !map._enabledInteractions) return;
+                map._enabledInteractions = false;
+
+                map.dragging.disable();
+                map.touchZoom.disable();
+                map.doubleClickZoom.disable();
+                map.boxZoom.disable();
+                map.keyboard.disable();
+            }
+
+            function navigate(depth) {
+                if (!map) return;
+                camTarget = Math.max(0, Math.min(DIVE_MAX, camTarget + depth));
+            }
+
+            function diveToPoint(pt, depth) {
+                if (!map) return;
+                divePoint = [pt[0], pt[1]];
+                const seed = camCur >= DIVE_IN;
+
+                if (!seed) {
+                    map.setView(divePoint, 2, { animate: false });
+                    mapSeeded = true;
+                }
+
+                camTarget = depth;
+            }
+
+            function mapZoomAt(cam) {
+                if (cam < DIVE_IN) return 2;
+
+                if (cam < DIVE_FULL) {
+                    return 2 + (cam - DIVE_IN) / (DIVE_FULL - DIVE_IN) * 6;
+                }
+
+                return Math.min(19, 8 + (cam - DIVE_FULL) * 1.6);
+            }
+
+            function cameraStep() {
+                /* smooth approach — gradual, buttery glide */
+                camCur += (camTarget - camCur) * .14;
+
+                if (Math.abs(camTarget - camCur) < .002) camCur = camTarget;
+
+                /* only switch to map once the dive is fully complete,
+                   so rotation stays available until the surface arrives */
+                const wantMap = camCur >= DIVE_FULL;
+
+                if (wantMap && mode !== "map") {
+                    mode = "map";
+                    enableMap();
+                    container.classList.add("map-cursor");
+                    orbitBtn.classList.add("on");
+                    hideChip();
+                } else if (!wantMap && mode !== "orbit") {
+                    mode = "orbit";
+                    disableMap();
+                    container.classList.remove("map-cursor");
+                    orbitBtn.classList.remove("on");
+                    hideChip();
+                }
+
+                /* seed map on an actual location once */
+                if (map && camCur >= DIVE_IN && !mapSeeded) {
+                    divePoint = divePoint || getEarthCenter();
+                    map.setView(divePoint, mapZoomAt(camCur), { animate: false });
+                    mapSeeded = true;
+                }
+
+                /* earth → map visual split */
+                const mf = Math.min(1, Math.max(0,
+                    (camCur - DIVE_IN) / (DIVE_FULL - DIVE_IN)));
+                const gp = Math.min(1, camCur / DIVE_FULL);
+                const gf = Math.min(1, Math.max(0,
+                    (camCur - DIVE_IN) / (DIVE_FULL - DIVE_IN)));
+
+                mapLayer.style.opacity = mf.toFixed(3);
+
+                /* map becomes graspable as soon as it fades in —
+                   left-hold drag pans mid-dive, hand cursor follows */
+                const canPan = mf > .35;
+
+                mapLayer.style.pointerEvents = canPan ? "auto" : "none";
+
+                if (map && canPan && !panEnabled) {
+                    panEnabled = true;
+                    map.dragging.enable();
+                    container.classList.add("map-cursor");
+                    container.classList.add("map-zoom");
+                } else if (map && !canPan && panEnabled) {
+                    panEnabled = false;
+                    map.dragging.disable();
+                    container.classList.remove("map-cursor");
+                    container.classList.remove("map-zoom");
+                }
+                earthView.style.transform =
+                    "scale(" + (1 + gp * 30).toFixed(3) + ")";
+                earthView.style.opacity = (1 - gf).toFixed(3);
+
+                /* keep map zoom glued to camera */
+                if (map && camCur > DIVE_IN) {
+                    const z = mapZoomAt(camCur);
+
+                    if (Math.abs(z - map.getZoom()) > .01) {
+                        map.setZoom(z, { animate: false });
+                    }
+                }
+
+                /* full zoom out — reset the tile chain so the next
+                   dive can retry providers from the top */
+                if (camCur < .08 && tried > 0) {
+                    map.removeLayer(activeLayer);
+                    activeLayer = gPreferred || baseLayer;
+                    activeLayer.addTo(map);
+                    tried = 0;
+                }
+            }
+
+            /* ================= HUD ================= */
+
+            function fmtCoord(v, pos) {
+                const a = Math.abs(v).toFixed(4);
+                return (v >= 0 ? "+" : "-") + a + (pos ? "N" : "E");
+            }
+
+            const chip = document.getElementById("locChip");
+
+            const lcName = document.getElementById("lcName");
+            const lcType = document.getElementById("lcType");
+            const lcAddr = document.getElementById("lcAddr");
+            const lcCoord = document.getElementById("lcCoord");
+
+            let dot = null;
+
+            function hideChip() {
+                chip.classList.remove("on");
+
+                if (dot) {
+                    map.removeLayer(dot);
+                    dot = null;
+                }
+            }
+
+            function resolveLocation(event) {
+                if (mode !== "map" || !map) return;
+
+                const lat = event.latlng.lat;
+                const lng = event.latlng.lng;
+
+                lcName.textContent = "QUERYING…";
+                lcType.textContent = "RESOLVING";
+                lcAddr.textContent = "";
+                lcCoord.textContent =
+                    "LAT " + lat.toFixed(4) + " · LON " + lng.toFixed(4) +
+                    " · Z " + map.getZoom();
+                chip.classList.add("on");
+
+                if (dot) map.removeLayer(dot);
+                dot = L.circleMarker([lat, lng], {
+                    radius: 4,
+                    color: "#ffffff",
+                    weight: 1,
+                    fillColor: "#ff4658",
+                    fillOpacity: 1,
+                    className: "luc-pin-dot"
+                }).addTo(map);
+
+                fetch(
+                    "https://nominatim.openstreetmap.org/reverse" +
+                    "?format=json&lat=" + lat.toFixed(6) +
+                    "&lon=" + lng.toFixed(6) + "&zoom=16"
+                ).then((response) => {
+                    if (!response.ok) throw new Error("geocode failed");
+                    return response.json();
+                }).then((data) => {
+                    const type = (data.type || data.category || "place")
+                        .replace(/_/g, " ");
+                    const name = data.name || (data.address &&
+                        (data.address.road ||
+                            data.address.village ||
+                            data.address.town ||
+                            data.address.city)) || "LOCATION";
+                    const addr = (data.display_name || "").split(",")
+                        .slice(0, 3).join(",").trim();
+
+                    lcName.textContent = String(name).toUpperCase();
+                    lcType.textContent = "TYPE / " + String(type).toUpperCase();
+                    lcAddr.textContent = addr;
+                }).catch(() => {
+                    lcName.textContent = "UNMAPPED COORDINATE";
+                    lcType.textContent = "TYPE / UNKNOWN";
+                });
+            }
+
+            /* ================= input ================= */
+
+            const container = document.getElementById("mapRoot");
+
+            /* search box — place name, or raw "lat,lon" coordinates */
+            const geoSearch = document.getElementById("geoSearch");
+
+            function geoFind(query) {
+                geoSearch.classList.remove("error");
+                const q = query.trim();
+
+                if (!q || !map) return;
+
+                const coordMatch =
+                    /^\s*([-+]?\d{1,3}(?:\.\d+)?)\s*[, ]\s*([-+]?\d{1,3}(?:\.\d+)?)\s*$/;
+
+                const cm = coordMatch.exec(q);
+
+                if (cm) {
+                    const lat = parseFloat(cm[1]);
+                    const lng = parseFloat(cm[2]);
+
+                    if (lat <= 90 && lat >= -90 && lng <= 180 && lng >= -180) {
+                        diveToPoint([lat, lng], DIVE_FULL + 5);
+                        geoSearch.value = "";
+                        return;
+                    }
+                }
+
+                fetch(
+                    "https://nominatim.openstreetmap.org/search" +
+                    "?format=json&q=" + encodeURIComponent(q) + "&limit=1"
+                ).then((response) => {
+                    if (!response.ok) throw new Error("search failed");
+                    return response.json();
+                }).then((results) => {
+                    if (!results || !results.length) throw new Error("no result");
+
+                    const hit = results[0];
+                    diveToPoint([parseFloat(hit.lat), parseFloat(hit.lon)],
+                        DIVE_FULL + 5);
+                    geoSearch.value = "";
+                }).catch(() => {
+                    geoSearch.classList.add("error");
+                });
+            }
+
+            geoSearch.addEventListener("keydown", (event) => {
+                if (event.key === "Enter") {
+                    event.preventDefault();
+                    geoSearch.blur();
+                    geoFind(geoSearch.value);
+                }
+            });
+
+            /* + / − 10% zoom step */
+            const zoomStep = .0625;
+
+            document.getElementById("zoomIn").addEventListener("click", () => {
+                if (!map || mode !== "map") return;
+                navigate(zoomStep);
+            });
+
+            document.getElementById("zoomOut").addEventListener("click", () => {
+                if (!map || mode !== "map") return;
+                navigate(-zoomStep);
+            });
+
+            /* satellite / dark toggle — day/night style */
+            let satView = false;
+            const satBtn = document.getElementById("satBtn");
+            const satCtrl = document.getElementById("zoomCtrl");
+
+            function toggleSatView() {
+                if (!map || !gPreferred) return;
+
+                satView = !satView;
+                const target = satView ? gSatLayer : gStreetLayer;
+
+                if (activeLayer !== target) {
+                    try { map.removeLayer(activeLayer); } catch (_) { }
+                    activeLayer = target;
+                    activeLayer.addTo(map);
+                }
+
+                gPreferred = target;        // remember across orbit resets
+                tried = FALLBACKS.length;   // keep user's choice, no auto-swap
+
+                satBtn.textContent = satView ? "☀" : "☾";
+                satBtn.title = satView ? "dark street view" : "satellite view";
+                container.classList.toggle("sat-on", satView);
+            }
+
+            satBtn.addEventListener("click", toggleSatView);
+
+            /* wheel = gradual google-earth zoom */
+            container.addEventListener("wheel", (event) => {
+                if (!map) return;
+
+                event.preventDefault();
+                navigate(event.deltaY > 0 ? -.35 : .35);
+            }, { passive: false });
+
+            /* drag to rotate the globe (any time the globe is visible) */
+            let drag = false;
+            let dragX = 0;
+            let dragY = 0;
+
+            container.addEventListener("pointerdown", (event) => {
+                if (mode !== "orbit" || camCur > DIVE_IN - .01 ||
+                    event.button !== 0) return;
+
+                drag = true;
+                dragX = event.clientX;
+                dragY = event.clientY;
+                container.classList.add("rotating");
+
+                try {
+                    container.setPointerCapture(event.pointerId);
+                } catch (_) { }
+            });
+
+            container.addEventListener("pointermove", (event) => {
+                if (!drag || mode !== "orbit" || camCur > DIVE_IN) return;
+
+                if (!(event.buttons & 1)) {
+                    drag = false;
+                    container.classList.remove("rotating");
+                    return;
+                }
+
+                const dx = event.clientX - dragX;
+                const dy = event.clientY - dragY;
+                dragX = event.clientX;
+                dragY = event.clientY;
+
+                earthAngle -= dx * .3;
+                earthTilt = Math.max(-45, Math.min(45, earthTilt + dy * .25));
+            });
+
+            container.addEventListener("pointerup", (event) => {
+                drag = false;
+                container.classList.remove("rotating");
+
+                try {
+                    container.releasePointerCapture(event.pointerId);
+                } catch (_) { }
+            });
+
+            container.addEventListener("pointercancel", () => {
+                drag = false;
+                container.classList.remove("rotating");
+            });
+
+            /* double-click = dive straight to that spot (globe visible) */
+            container.addEventListener("dblclick", (event) => {
+                if (!map || !projection || camCur >= DIVE_FULL || drag) return;
+
+                const rect = container.getBoundingClientRect();
+                const [lon, lat] = projection.invert([
+                    event.clientX - rect.left,
+                    event.clientY - rect.top
+                ]);
+
+                diveToPoint([lat, lon], DIVE_FULL + 5);
+            });
+
+            orbitBtn.addEventListener("click", () => {
+                camTarget = 0;
+            });
+
+            /* ================= sizing / theme ================= */
+
+            if (window.ResizeObserver) {
+                new ResizeObserver(() => {
+                    if (map) {
+                        map.invalidateSize();
+                    }
+                    resizeEarth();
+                }).observe(root.parentElement);
+            }
+
+            window.addEventListener("resize", resizeEarth);
+
+            if (window.NX) {
+                NX.on("theme", (payload) => {
+                    NXHELP.applyTheme(payload.name);
+                    drawShell();
+                    drawEarth(performance.now());
+                });
+                NX.ready();
+            }
+
+            /* boot */
+            resizeEarth();
+            requestAnimationFrame(orbitFrame);
+        })();
+    </script>
+
+</body>
+
+</html>

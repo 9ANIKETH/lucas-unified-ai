@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+
+    <title>LIVE PACKET ANALYSIS — LUCAS</title>
+
+    <link rel="stylesheet" href="../assets/css/main.css">
+
+    <style>
+        .traffic-panel {
+            height: 100%;
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        .traffic-head {
+            display: flex;
+            align-items: baseline;
+            gap: 8px;
+            padding: 5px 12px 6px;
+            border-bottom: 1px solid var(--line);
+            font-size: 8px;
+            letter-spacing: 1.5px;
+            color: var(--dim);
+            background: color-mix(in srgb, var(--bg) 30%, transparent);
+            white-space: nowrap;
+            flex: 0 0 auto;
+        }
+
+        .traffic-head b {
+            color: var(--cyan);
+            font-weight: bold;
+        }
+
+        .traffic-head .t {
+            width: 78px;
+        }
+
+        .traffic-head .p {
+            width: 40px;
+        }
+
+        .traffic-head .i {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .traffic-head .s {
+            text-align: right;
+        }
+
+        .traffic-feed {
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+            padding: 5px 12px 10px;
+            font-family: var(--font);
+            background: color-mix(in srgb, var(--bg) 55%, transparent);
+        }
+
+        .traffic-feed .line {
+            display: flex;
+            gap: 8px;
+            white-space: nowrap;
+            overflow: hidden;
+            font-size: 10px;
+            line-height: 1.45;
+            color: var(--dim);
+        }
+
+        .traffic-feed .t {
+            color: var(--dim);
+            width: 78px;
+            flex: 0 0 auto;
+            opacity: .7;
+        }
+
+        .traffic-feed .i {
+            color: var(--cyan);
+            flex: 1;
+            min-width: 0;
+        }
+
+        .traffic-feed .p {
+            color: var(--accent);
+            width: 46px;
+            flex: 0 0 auto;
+            font-weight: bold;
+        }
+
+        .traffic-feed .p.tag-earth {
+            color: var(--cyan);
+        }
+
+        .traffic-feed .p.tag-ai {
+            color: var(--accent);
+        }
+
+        .traffic-feed .p.tag-api,
+        .traffic-feed .p.tag-ui {
+            color: var(--bright);
+        }
+
+        .traffic-feed .s.err {
+            color: var(--warn);
+        }
+
+        .traffic-feed .s {
+            color: var(--bright);
+            flex: 0 0 auto;
+            text-align: right;
+        }
+    </style>
+</head>
+
+<body data-panel="traffic">
+
+    <section class="panel traffic-panel">
+
+        <div class="panel-head">
+
+            LIVE TELEMETRY &amp; API LOGS
+
+            <small id="telemetryMeta">
+                REAL SERVER FEED
+            </small>
+
+        </div>
+
+        <div class="traffic-head">
+
+            <span class="t">TIME</span>
+            <span class="p"><b>TAG</b></span>
+            <span class="i">METHOD  -&gt;  ENDPOINT</span>
+            <span class="s">MS  [STATUS]</span>
+
+        </div>
+
+        <div class="traffic-feed" id="trafficFeed"></div>
+
+    </section>
+
+
+    <script src="../assets/js/theme.js"></script>
+    <script src="../assets/js/bus.js"></script>
+    <script src="../assets/js/traffic.js"></script>
+
+</body>
+
+</html>

@@ -1,0 +1,2652 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Humanoid View — Exact Real-Timing Particle Recreation</title>
+  <style>
+    :root {
+      --bg: #030816;
+      --ink: #d7ecff;
+      --muted: rgba(132, 188, 255, 0.72);
+      --cyan: #25b8ff;
+      --blue: #0e7dff;
+      --amber: #ff8c14;
+      --line: rgba(54, 155, 255, 0.24);
+      --surface: rgba(4, 12, 30, 0.76);
+      --glass-tint: #7ccdff;
+      --glass-border: rgba(155, 220, 255, 0.24);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+      color: var(--ink);
+      font-family: ui-monospace, "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    canvas#gl {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      cursor: crosshair;
+      touch-action: none;
+    }
+
+    /* Pure razor-sharp background — no blur veil so JARVIS core stays crisp on black */
+    .glass-veil {
+      display: none;
+    }
+
+    /* Crisp energy rim burst when JARVIS core bursts into humanoid full form */
+    .wake-flash {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 4;
+      opacity: 0;
+      background: radial-gradient(
+        circle at 50% 50%,
+        rgba(255, 198, 72, 0.34) 0%,
+        rgba(255, 120, 12, 0.20) 28%,
+        rgba(38, 195, 255, 0.14) 52%,
+        transparent 76%
+      );
+    }
+
+    .wake-flash.burst {
+      animation: wakeBurst 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    @keyframes wakeBurst {
+      0% { opacity: 0; transform: scale(0.78); }
+      22% { opacity: 1; transform: scale(1.0); }
+      100% { opacity: 0; transform: scale(1.18); }
+    }
+
+    /* Status readout hidden for a clean, distraction-free panel */
+    .status-readout {
+      display: none;
+    }
+
+    .status-readout .dot {
+      display: inline-block;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #4ed6ff;
+      box-shadow: 0 0 8px #2cc8ff;
+      margin-right: 6px;
+      vertical-align: middle;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+
+    .status-readout.listening .dot {
+      opacity: 1;
+      animation: statusPulse 1.8s ease-in-out infinite;
+    }
+
+    @keyframes statusPulse {
+      0%, 100% { transform: scale(1); opacity: 0.95; }
+      50% { transform: scale(0.7); opacity: 0.35; }
+    }
+
+    /* Controls hidden for clean UI — driven by commands / tasks */
+    .controls {
+      display: none;
+    }
+
+    .controls.idle {
+      opacity: 0.14;
+      transform: translateX(-50%) translateY(4px);
+    }
+
+    .controls:hover,
+    .controls:focus-within {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 11px;
+      letter-spacing: 0.05em;
+      padding: 5px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+    }
+
+    .btn:hover {
+      color: var(--ink);
+      background: rgba(34, 134, 255, 0.12);
+    }
+
+    .btn.active {
+      color: #e4f6ff;
+      background: rgba(18, 122, 255, 0.28);
+      border-color: rgba(65, 178, 255, 0.5);
+      text-shadow: 0 0 8px rgba(36, 174, 255, 0.6);
+    }
+
+    .btn:focus-visible,
+    .scrub:focus-visible {
+      outline: 1.5px solid var(--cyan);
+      outline-offset: 2px;
+    }
+
+    .sep {
+      width: 1px;
+      height: 15px;
+      background: var(--line);
+      flex: none;
+    }
+
+    .scrub-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 140px;
+      flex: 1 1 180px;
+    }
+
+    .scrub {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: linear-gradient(
+        90deg,
+        rgba(38, 184, 255, 0.92) var(--pct, 0%),
+        rgba(64, 124, 210, 0.28) var(--pct, 0%)
+      );
+      cursor: pointer;
+    }
+
+    .scrub::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #9ce9ff;
+      border: 1.5px solid #0b4db8;
+      box-shadow: 0 0 9px rgba(52, 198, 255, 0.85);
+    }
+
+    .scrub::-moz-range-thumb {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #9ce9ff;
+      border: 1.5px solid #0b4db8;
+      box-shadow: 0 0 9px rgba(52, 198, 255, 0.85);
+    }
+
+    .timecode {
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+      min-width: 78px;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .err {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      background: #030816;
+      color: #a8d8ff;
+      z-index: 20;
+    }
+
+    @media (max-width: 680px) {
+      .status-readout {
+        top: 11%;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 10px;
+      }
+
+      .controls {
+        flex-wrap: wrap;
+        justify-content: center;
+        border-radius: 16px;
+        gap: 5px;
+        padding: 8px 10px;
+      }
+
+      .sep {
+        display: none;
+      }
+
+      .scrub-wrap {
+        order: -1;
+        flex: 1 0 100%;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .status-readout.listening .dot,
+      body.is-glass .status-readout .dot,
+      .glass-veil::before,
+      .wake-flash.burst {
+        animation: none;
+      }
+      .glass-veil,
+      .status-readout {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body data-panel="brain" class="is-glass">
+  <canvas id="gl" aria-label="Interactive holographic humanoid particle animation"></canvas>
+  <div class="glass-veil" aria-hidden="true"></div>
+  <div class="wake-flash" id="wakeFlash" aria-hidden="true"></div>
+
+  <div class="status-readout" id="statusReadout" aria-live="off">
+    <span class="dot"></span><span id="statusText">STANDBY · GLASS</span>
+  </div>
+
+  <nav class="controls" id="controls" aria-label="Animation controls">
+    <button class="btn active" id="btnGlass" type="button" title="Toggle Glassy Standby / True Form (G)">Glass</button>
+    <div class="sep"></div>
+    <button class="btn" id="btnPlay" type="button" title="Play / Pause (Space)">Pause</button>
+    <button class="btn" id="btnReplay" type="button" title="Replay from 0.00s (R)">Replay</button>
+    <div class="sep"></div>
+    <div class="scrub-wrap">
+      <input class="scrub" id="scrubber" type="range" min="0" max="5.0" step="0.01" value="0" aria-label="Timeline scrubber" />
+      <span class="timecode" id="timecode">0.00 / 5.00s</span>
+    </div>
+    <div class="sep"></div>
+    <button class="btn active" data-mode="intro" type="button" title="Exact 5.00s boot timing from test.mp4 (1)">Intro</button>
+    <button class="btn" data-mode="alive" type="button" title="Full alive plasma-wave background (2)">Alive</button>
+    <button class="btn" data-mode="sequence" type="button" title="Intro -> bloom into Alive background (3)">Full</button>
+    <button class="btn" id="btnLoop" type="button" title="Auto-loop sequence (L)">Loop</button>
+    <button class="btn" id="btnSound" type="button" title="Toggle synthesized audio cues (M)">Sound</button>
+  </nav>
+
+  <div class="err" id="errBox"></div>
+
+  <script src="assets/js/theme.js"></script>
+  <script src="assets/js/bus.js"></script>
+  <script>
+    (() => {
+      'use strict';
+
+      const ASSEMBLY_DURATION = 5.0; // Exact measured duration from test.mp4: Loop 1 (0.91s->5.91s), Loop 2 (7.51s->12.51s)
+      const FULL_SEQ_DURATION = 10.0; // 0->5.0s assembly + 5.0->10.0s alive plasma waves
+
+      const canvas = document.getElementById('gl');
+      const statusReadout = document.getElementById('statusReadout');
+      const statusText = document.getElementById('statusText');
+      const controlsEl = document.getElementById('controls');
+      const btnPlay = document.getElementById('btnPlay');
+      const btnReplay = document.getElementById('btnReplay');
+      const btnLoop = document.getElementById('btnLoop');
+      const btnSound = document.getElementById('btnSound');
+      const btnGlass = document.getElementById('btnGlass');
+      const wakeFlash = document.getElementById('wakeFlash');
+      const scrubber = document.getElementById('scrubber');
+      const timecode = document.getElementById('timecode');
+      const errBox = document.getElementById('errBox');
+      const modeButtons = Array.from(document.querySelectorAll('[data-mode]'));
+
+      const gl = canvas.getContext('webgl2', {
+        alpha: false,
+        antialias: false,
+        depth: false,
+        stencil: false,
+        preserveDrawingBuffer: true,
+        powerPreference: 'high-performance'
+      });
+
+      if (!gl) {
+        errBox.style.display = 'flex';
+        errBox.textContent = 'WebGL2 is required to render this holographic particle animation.';
+        return;
+      }
+
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const useHalfFloat = !!gl.getExtension('EXT_color_buffer_float');
+
+      // Deterministic PRNG for reproducible frames & exact scrubbing
+      let seedState = 0x5f3759df;
+      function rand() {
+        seedState = (seedState * 1664525 + 1013904223) >>> 0;
+        return seedState / 4294967296;
+      }
+      function randRange(a, b) { return a + (b - a) * rand(); }
+      function clamp(x, a, b) { return x < a ? a : x > b ? b : x; }
+      function lerp(a, b, t) { return a + (b - a) * t; }
+      function smoothstep(e0, e1, x) {
+        const t = clamp((x - e0) / (e1 - e0), 0, 1);
+        return t * t * (3 - 2 * t);
+      }
+
+      // -------------------------------------------------------------------
+      // 1. Anatomically Rounded Human Bust Silhouette (calibrated directly
+      //    against mon_0_00.png & mon_4_90.png in screen-height units [-0.5, +0.5])
+      // -------------------------------------------------------------------
+      const ORB_POS = [0.0, -0.415, 0.02]; // Bottom-center blue core orb (~91.5% down)
+      const FACE_CENTER = [0.0, 0.095];    // Centered molten orange core across nose/cheeks/eyes (~40.5% down, matches mon_0_00!)
+
+      // Smooth rounded human head profile (wide rounded cranium dome + subtle ears + sculpted chin)
+      function headHalfWidth(y) {
+        const yMin = -0.105; // chin bottom (~60.5% down)
+        const yMax = 0.365;  // crown top (~13.5% down)
+        if (y < yMin || y > yMax) return 0;
+        const v = (y - yMin) / (yMax - yMin); // 0=chin, 1=crown
+
+        let hw;
+        if (v >= 0.54) {
+          const u = clamp((v - 0.54) / 0.46, 0, 1);
+          hw = 0.149 * Math.sqrt(Math.max(0, 1 - u * u));
+        } else if (v >= 0.24) {
+          const u = (v - 0.24) / 0.30;
+          hw = lerp(0.116, 0.149, Math.pow(u, 0.65));
+        } else {
+          const u = clamp(v / 0.24, 0, 1);
+          hw = 0.116 * Math.sqrt(Math.max(0, 1 - Math.pow(1 - u, 2.0)));
+        }
+
+        const earBump = 0.011 * Math.exp(-Math.pow((v - 0.44) / 0.068, 2));
+        return hw + earBump;
+      }
+
+      function neckHalfWidth(y) {
+        const t = clamp((y + 0.258) / 0.20, 0, 1);
+        const waist = 0.088 + 0.011 * Math.pow((t - 0.60) / 0.60, 2);
+        const trapFlare = 0.095 * Math.pow(clamp(1.0 - t * 2.0, 0, 1), 2.15);
+        const jawFlare = 0.016 * Math.pow(clamp((t - 0.72) / 0.28, 0, 1), 1.6);
+        return waist + trapFlare + jawFlare;
+      }
+
+      // Realistic masculine upper-torso silhouette: trapezius -> acromion shoulder -> rounded deltoid -> arm/side
+      function shoulderTopY(ax) {
+        const t = clamp((ax - 0.088) / 0.392, 0, 1);
+        // Gentle concave trapezius drop leading into nearly-level broad shoulder crest (acromion)
+        const trap = -0.196 - 0.048 * Math.pow(t, 0.70) - 0.024 * Math.exp(-Math.pow((t - 0.22) / 0.22, 2));
+        // Rounded deltoid cap dropping smoothly down the upper arm edge
+        const deltoidDrop = -0.268 * Math.pow(clamp((t - 0.44) / 0.56, 0, 1), 2.05);
+        return trap + deltoidDrop;
+      }
+
+      // Anatomical clavicle (collarbone) S-curve from suprasternal notch to shoulder acromion
+      function clavicleY(ax) {
+        const u = clamp(ax / 0.31, 0, 1);
+        return -0.232 + 0.012 * Math.sin(u * Math.PI * 0.85) - 0.022 * Math.pow(u, 1.35);
+      }
+
+      // Lower pectoral (pectoralis major) curved boundary sweeping out & up to anterior deltoid
+      function pecBottomY(ax) {
+        const u = clamp((ax - 0.018) / 0.24, 0, 1);
+        return -0.415 + 0.046 * Math.pow(u, 1.65) + 0.010 * Math.sin(u * Math.PI);
+      }
+
+      // Subtle 3D chest depth relief (clavicles, sternal notch, bilateral pectorals, sternum groove, deltoids)
+      function chestDepthRelief(x, y) {
+        const ax = Math.abs(x);
+        // Suprasternal (jugular) notch recess at base of throat
+        const notch = -0.020 * Math.exp(-Math.pow(ax / 0.036, 2) - Math.pow((y + 0.228) / 0.022, 2));
+        // Raised S-curved clavicles (collarbones)
+        const clav = 0.022 * Math.exp(-Math.pow((y - clavicleY(ax)) / 0.015, 2))
+                   * smoothstep(0.022, 0.075, ax) * smoothstep(0.34, 0.25, ax);
+        // Bilateral sculpted pectoralis major mounds
+        const pecCenterX = 0.140;
+        const pecCenterY = -0.338;
+        const pecX = (ax - pecCenterX) / 0.118;
+        const pecY = (y - pecCenterY) / 0.076;
+        const pecDist = pecX * pecX + pecY * pecY;
+        const pecMound = 0.048 * Math.exp(-pecDist * 1.45) * smoothstep(0.014, 0.068, ax);
+        // Crisp lower pectoral fold bevel
+        const pecFold = -0.014 * Math.exp(-Math.pow((y - pecBottomY(ax)) / 0.012, 2))
+                      * smoothstep(0.015, 0.055, ax) * smoothstep(0.28, 0.20, ax);
+        // Vertical sternum midline groove separating left & right pecs
+        const sternumGroove = -0.018 * Math.exp(-Math.pow(ax / 0.026, 2)) * smoothstep(-0.22, -0.27, y) * smoothstep(-0.46, -0.39, y);
+        // Deltoid-pectoral separation crease (deltopectoral groove)
+        const dpLineX = 0.235 + (y + 0.26) * 0.42;
+        const dpCrease = -0.016 * Math.exp(-Math.pow((ax - dpLineX) / 0.018, 2))
+                       * smoothstep(-0.23, -0.27, y) * smoothstep(-0.45, -0.38, y);
+        // Rounded anterior deltoid cap volume
+        const deltDist = Math.hypot((ax - 0.345) / 0.095, (y + 0.355) / 0.115);
+        const deltoid = 0.036 * Math.exp(-deltDist * deltDist * 1.4);
+        // Gentle cylindrical torso wrap fading toward sides
+        const baseCurve = 0.052 * Math.sqrt(Math.max(0.0, 1.0 - Math.pow(clamp(ax / 0.49, 0, 1), 1.85)));
+        return baseCurve + notch + clav + pecMound + pecFold + sternumGroove + dpCrease + deltoid;
+      }
+
+      function computeTiming(tx, ty, layerType) {
+        const xNorm = clamp((tx + 0.40) / 0.80, 0, 1);
+        const yNorm = clamp((ty + 0.48) / 0.86, 0, 1);
+
+        let arrive = 0.88 + Math.pow(xNorm, 0.90) * 3.12 + yNorm * 0.32;
+
+        if (tx < -0.14 && ty < -0.20) {
+          arrive = lerp(0.84, 1.52, clamp((tx + 0.44) / 0.30, 0, 1));
+        }
+
+        if (tx > 0.14 && ty < -0.18) {
+          arrive += 0.64 * smoothstep(0.12, 0.41, tx);
+        }
+
+        if (layerType === 2) {
+          arrive = lerp(2.10, 3.22, clamp((ty + 0.41) / 0.28, 0, 1)) + Math.abs(tx) * 2.0;
+        }
+
+        if (layerType === 3) {
+          arrive += 0.18 + randRange(-0.08, 0.30);
+        }
+
+        arrive = clamp(arrive + randRange(-0.14, 0.14), 0.62, 4.94);
+        const travelDur = lerp(1.08, 1.55, rand());
+        const start = Math.max(0.0, arrive - travelDur);
+        return [start, arrive];
+      }
+
+      // -------------------------------------------------------------------
+      // 2. Build High-Density Crisp Holographic Point Cloud
+      // -------------------------------------------------------------------
+      const FLOATS_PER_PT = 16;
+      const ptList = [];
+      function pushPt(tx, ty, tz, start, arrive, size, alpha, colorMix, layerType, rimW, coreW, ringParam = 0) {
+        ptList.push(
+          tx, ty, tz,
+          start, arrive,
+          size, alpha, colorMix, layerType,
+          rand(), rand(), rimW, coreW,
+          ringParam, randRange(-1, 1), randRange(-1, 1)
+        );
+      }
+
+      // 2A. HEAD — 46 crisp rounded horizontal latitude rings
+      const HEAD_RINGS = 46;
+      for (let r = 0; r < HEAD_RINGS; r++) {
+        const vRaw = (r + 0.45) / HEAD_RINGS;
+        const v = 0.5 + 0.5 * Math.sin((vRaw - 0.5) * Math.PI) * 0.99 + (vRaw - 0.5) * 0.01;
+        const y = lerp(-0.102, 0.365, v);
+        const hw = headHalfWidth(y);
+        if (hw < 0.010) continue;
+
+        const density = Math.floor(lerp(56, 168, clamp(hw / 0.155, 0, 1)));
+        const zRadius = hw * 0.85;
+
+        for (let i = 0; i < density; i++) {
+          const u = (i + randRange(-0.08, 0.08)) / density;
+          const theta = lerp(-Math.PI * 0.5, Math.PI * 0.5, u);
+          const sx = Math.sin(theta);
+          let cz = Math.cos(theta);
+
+          const eyeL = Math.exp(-Math.pow((sx + 0.35) / 0.15, 2) - Math.pow((v - 0.53) / 0.055, 2));
+          const eyeR = Math.exp(-Math.pow((sx - 0.35) / 0.15, 2) - Math.pow((v - 0.53) / 0.055, 2));
+          const nose = Math.exp(-Math.pow(sx / 0.11, 2) - Math.pow((v - 0.41) / 0.10, 2));
+          const brow = Math.exp(-Math.pow((v - 0.60) / 0.045, 2)) * (1.0 - sx * sx * 0.7);
+          cz += 0.055 * brow + 0.095 * nose - 0.05 * (eyeL + eyeR);
+
+          const tx = sx * hw;
+          const ty = y + 0.012 * (1 - cz) * (v - 0.48) * 1.3;
+          const tz = cz * zRadius;
+
+          const rim = Math.pow(Math.abs(sx), 2.8) * 0.96
+                    + (v > 0.86 ? smoothstep(0.86, 0.99, v) * 0.65 : 0)
+                    + (v < 0.08 ? smoothstep(0.08, 0.0, v) * 0.35 : 0);
+
+          const dxC = tx / 0.110;
+          const dyC = (ty - FACE_CENTER[1]) / 0.128;
+          const dCore = Math.sqrt(dxC * dxC + dyC * dyC);
+          const coreW = Math.pow(clamp(1.0 - dCore, 0, 1), 0.92) * smoothstep(0.10, 0.55, cz);
+
+          let colorMix = lerp(0.18, 0.95, clamp(rim * 0.88 + (1 - cz) * 0.14, 0, 1));
+          // Smooth feather so molten orange melts organically into electric cyan cheeks (zero hard edge!)
+          if (coreW > 0.01) {
+            colorMix = lerp(colorMix, lerp(1.42, 2.02, Math.pow(coreW, 0.72)), smoothstep(0.0, 0.58, coreW));
+          }
+
+          const size = lerp(1.65, 2.75, clamp(rim * 0.68 + coreW * 0.72, 0, 1)) * randRange(0.90, 1.15);
+          const alpha = lerp(0.45, 0.98, clamp(0.28 + rim * 0.68 + coreW * 0.76 + cz * 0.12, 0, 1));
+
+          const [st, ar] = computeTiming(tx, ty, 0);
+          pushPt(tx, ty, tz, st, ar, size, alpha, colorMix, 0, rim, coreW, v);
+        }
+      }
+
+      // Crisp smooth rounded head perimeter halo contour
+      for (let i = 0; i < 720; i++) {
+        const t = i / 720;
+        const side = i % 2 === 0 ? 1 : -1;
+        const y = lerp(-0.102, 0.365, t);
+        const hw = headHalfWidth(y);
+        if (hw < 0.008) continue;
+        const tx = side * hw * randRange(0.97, 1.015);
+        const tz = randRange(-0.02, 0.02);
+        const [st, ar] = computeTiming(tx, y, 0);
+        pushPt(tx, y, tz, st, ar, randRange(1.9, 3.0), randRange(0.68, 0.96), randRange(0.62, 1.00), 0, 1.0, 0.0, t);
+      }
+
+      // 2B. NECK — smooth fade under chin + sternocleidomastoid (SCM) V-muscles into suprasternal notch
+      const NECK_RINGS = 19;
+      for (let r = 0; r < NECK_RINGS; r++) {
+        const v = r / (NECK_RINGS - 1);
+        const y = lerp(-0.242, -0.070, v);
+        const hw = neckHalfWidth(y);
+        const density = Math.floor(lerp(108, 72, v));
+        for (let i = 0; i < density; i++) {
+          const u = (i + randRange(-0.12, 0.12)) / density;
+          const theta = lerp(-Math.PI * 0.5, Math.PI * 0.5, u);
+          const sx = Math.sin(theta);
+          const cz = Math.cos(theta);
+          const tx = sx * hw;
+          // Subtle SCM muscle tendons converging toward the sternal notch + gentle Adam's apple
+          const scmTarget = lerp(0.18, 0.76, v);
+          const scm = Math.exp(-Math.pow((Math.abs(sx) - scmTarget) / 0.14, 2)) * 0.011;
+          const larynx = Math.exp(-Math.pow(sx / 0.16, 2) - Math.pow((v - 0.56) / 0.11, 2)) * 0.008;
+          const ty = y - 0.009 * cz * (1 - v);
+          const tz = cz * hw * 0.68 + scm + larynx;
+          const rim = Math.pow(Math.abs(sx), 2.3);
+          const chinFade = v > 0.72 ? smoothstep(1.0, 0.72, v) * (0.28 + 0.72 * rim) : 1.0;
+          const muscleHi = clamp((scm + larynx) * 18.0, 0, 0.45);
+          const alpha = lerp(0.24, 0.92, clamp(rim * 0.88 + muscleHi * 0.55 + 0.10, 0, 1)) * chinFade;
+          const colorMix = lerp(0.16, 0.94, clamp(rim * 0.86 + muscleHi * 0.65 + 0.06, 0, 1));
+          const [st, ar] = computeTiming(tx, ty, 0);
+          pushPt(tx, ty, tz, st, ar, randRange(1.5, 2.4) + rim * 0.55, alpha, colorMix, 0, rim, 0.0, v);
+        }
+      }
+
+      // 2C. ANATOMICALLY SCULPTED CHEST / TORSO — horizontal contour scanlines wrapping
+      //     over clavicles, suprasternal notch, bilateral pectorals, sternum groove & rounded deltoids
+      const CHEST_ROWS = 28;
+      for (let r = 0; r < CHEST_ROWS; r++) {
+        const vf = r / (CHEST_ROWS - 1);
+        const yBase = lerp(-0.498, -0.194, vf);
+        const maxHalfX = 0.478;
+        const density = 186;
+        for (let i = 0; i < density; i++) {
+          const u = (i + randRange(-0.18, 0.18)) / (density - 1);
+          const tx = lerp(-maxHalfX, maxHalfX, u);
+          const ax = Math.abs(tx);
+          const topLimit = shoulderTopY(ax);
+          if (yBase > topLimit + 0.004) continue;
+
+          // Subtle organic upward bow over pectoral domes & dip at sternum notch
+          const tz = chestDepthRelief(tx, yBase);
+          const ty = yBase + (tz - 0.03) * 0.16;
+          if (ty > topLimit + 0.008 || ty < -0.502) continue;
+
+          const distEdge = Math.max(0, topLimit - ty);
+          const rim = Math.exp(-Math.pow(distEdge / 0.022, 2));
+          // Highlight clavicles, lower pectoral contour & deltopectoral line cleanly
+          const clavHi = Math.exp(-Math.pow((yBase - clavicleY(ax)) / 0.013, 2))
+                       * smoothstep(0.028, 0.08, ax) * smoothstep(0.33, 0.24, ax);
+          const pecEdgeHi = Math.exp(-Math.pow((yBase - pecBottomY(ax)) / 0.013, 2))
+                          * smoothstep(0.02, 0.065, ax) * smoothstep(0.27, 0.20, ax);
+          const dpLineX = 0.235 + (yBase + 0.26) * 0.42;
+          const dpHi = Math.exp(-Math.pow((ax - dpLineX) / 0.014, 2))
+                     * smoothstep(-0.23, -0.27, yBase) * smoothstep(-0.45, -0.38, yBase);
+          const sideRim = smoothstep(0.39, 0.47, ax) * 0.65;
+          const centerSoft = smoothstep(0.015, 0.085, ax) * 0.55 + 0.45;
+          const featureHi = clamp(clavHi * 0.85 + pecEdgeHi * 0.72 + dpHi * 0.55, 0, 1);
+
+          const alpha = lerp(0.20, 0.94, clamp(rim * 0.86 + sideRim * 0.5 + featureHi * 0.62, 0, 1)) * centerSoft;
+          const colorMix = lerp(0.14, 0.96, clamp(rim * 0.88 + featureHi * 0.72 + sideRim * 0.35, 0, 1));
+          const [st, ar] = computeTiming(tx, ty, 0);
+          pushPt(tx, ty, tz, st, ar, lerp(1.3, 2.45, clamp(rim + featureHi * 0.55, 0, 1)) * randRange(0.88, 1.14), alpha, colorMix, 0, Math.max(rim, featureHi * 0.65), 0.0, vf);
+        }
+      }
+
+      // Dedicated crisp anatomical clavicle, pectoral-fold & sternum highlight contours
+      for (const side of [-1, 1]) {
+        // S-curved collarbone (clavicle) ridges
+        for (let i = 0; i < 110; i++) {
+          const u = i / 109;
+          const ax = lerp(0.026, 0.315, u);
+          const tx = side * ax;
+          const ty = clavicleY(ax) + randRange(-0.004, 0.004);
+          const tz = chestDepthRelief(tx, ty) + 0.006;
+          const fade = smoothstep(0.0, 0.14, u) * smoothstep(1.0, 0.78, u);
+          const [st, ar] = computeTiming(tx, ty, 0);
+          pushPt(tx, ty, tz, st, ar, randRange(1.5, 2.35), randRange(0.45, 0.86) * fade, lerp(0.48, 0.96, fade), 0, 0.85, 0.0, u);
+        }
+        // Bilateral lower pectoral contour curves
+        for (let i = 0; i < 120; i++) {
+          const u = i / 119;
+          const ax = lerp(0.020, 0.258, u);
+          const tx = side * ax;
+          const ty = pecBottomY(ax) + randRange(-0.004, 0.004);
+          const tz = chestDepthRelief(tx, ty) + 0.004;
+          const fade = smoothstep(0.0, 0.12, u) * smoothstep(1.0, 0.76, u);
+          const [st, ar] = computeTiming(tx, ty, 0);
+          pushPt(tx, ty, tz, st, ar, randRange(1.4, 2.2), randRange(0.38, 0.78) * fade, lerp(0.36, 0.90, fade), 0, 0.72, 0.0, u);
+        }
+        // Subtle lower-rib/serratus arc under each pectoral
+        for (let rb = 0; rb < 2; rb++) {
+          for (let i = 0; i < 65; i++) {
+            const u = i / 64;
+            const ax = lerp(0.032, 0.225, u);
+            const tx = side * ax;
+            const ty = -0.452 - rb * 0.030 + 0.024 * Math.sin(u * Math.PI * 0.85);
+            if (ty < -0.50) continue;
+            const tz = chestDepthRelief(tx, ty);
+            const fade = smoothstep(0.0, 0.18, u) * smoothstep(1.0, 0.72, u);
+            const [st, ar] = computeTiming(tx, ty, 0);
+            pushPt(tx, ty, tz, st, ar, randRange(1.15, 1.75), 0.36 * fade, lerp(0.24, 0.72, fade), 0, 0.35, 0.0, u);
+          }
+        }
+      }
+
+      // Smooth bright shoulder silhouette rim contour
+      for (let i = 0; i < 860; i++) {
+        const side = i % 2 === 0 ? 1 : -1;
+        const ax = lerp(0.088, 0.476, rand());
+        const ty = shoulderTopY(ax) + randRange(-0.010, 0.006);
+        if (ty < -0.50) continue;
+        const tx = side * ax;
+        const tz = chestDepthRelief(tx, ty) * 0.65;
+        const [st, ar] = computeTiming(tx, ty, 0);
+        pushPt(tx, ty, tz, st, ar, randRange(1.9, 3.1), randRange(0.60, 0.96), randRange(0.56, 0.98), 0, 1.0, 0.0, ax);
+      }
+
+      // 2D. GOLDEN NECK & STERNUM LIGHTNING TREE
+      const boltSegments = [];
+      function buildLightningBolt(pts, warmBase, thickness) {
+        for (let s = 0; s < pts.length - 1; s++) {
+          const [x0, y0] = pts[s];
+          const [x1, y1] = pts[s + 1];
+          const sub = 7;
+          let px = x0, py = y0;
+          for (let k = 1; k <= sub; k++) {
+            const f = k / sub;
+            const jx = k === sub ? 0 : randRange(-0.007, 0.007);
+            const jy = k === sub ? 0 : randRange(-0.003, 0.003);
+            const nx = lerp(x0, x1, f) + jx;
+            const ny = lerp(y0, y1, f) + jy;
+            const prog = (s + f) / (pts.length - 1);
+            const [st, ar] = computeTiming((px + nx) * 0.5, (py + ny) * 0.5, 2);
+            boltSegments.push({ x0: px, y0: py, x1: nx, y1: ny, st, ar, warm: warmBase * (1 - 0.30 * prog) });
+
+            const nDots = Math.floor(lerp(9, 4, prog));
+            for (let d = 0; d < nDots; d++) {
+              const df = rand();
+              const dx = lerp(px, nx, df) + randRange(-0.003, 0.003);
+              const dy = lerp(py, ny, df) + randRange(-0.003, 0.003);
+              pushPt(dx, dy, 0.09 + randRange(-0.005, 0.008), st, ar, randRange(1.8, 3.2) * thickness, randRange(0.75, 1.0), lerp(1.45, 2.04, warmBase * (1 - 0.22 * prog)), 2, 0.4, 0.8, prog);
+            }
+            px = nx; py = ny;
+          }
+        }
+      }
+
+      for (const side of [-1, 1]) {
+        buildLightningBolt([
+          [0.0, -0.415],
+          [side * 0.008, -0.365],
+          [side * 0.020, -0.315],
+          [side * 0.032, -0.268],
+          [side * 0.052, -0.222],
+          [side * 0.062, -0.175],
+          [side * 0.055, -0.135]
+        ], 1.0, 1.05);
+        buildLightningBolt([
+          [side * 0.020, -0.315],
+          [side * 0.015, -0.265],
+          [side * 0.025, -0.215],
+          [side * 0.019, -0.160]
+        ], 0.92, 0.85);
+        buildLightningBolt([
+          [side * 0.020, -0.315],
+          [side * 0.058, -0.292],
+          [side * 0.098, -0.265],
+          [side * 0.135, -0.240]
+        ], 0.78, 0.72);
+        buildLightningBolt([
+          [side * 0.008, -0.365],
+          [side * 0.044, -0.340],
+          [side * 0.084, -0.312]
+        ], 0.66, 0.62);
+      }
+
+      // 2E. OUTER SILHOUETTE ELECTRIC AURA & CROWN FLARE DUST
+      for (let i = 0; i < 1150; i++) {
+        const xSpread = (rand() - 0.5) * 0.25 * Math.pow(rand(), 0.72);
+        const h = Math.pow(rand(), 1.55) * 0.145;
+        const baseY = 0.362 - xSpread * xSpread * 4.8;
+        const tx = xSpread * 1.08;
+        const ty = baseY + h;
+        const fade = clamp(1.0 - h / 0.15, 0.06, 1.0);
+        const [st, ar] = computeTiming(tx, ty, 3);
+        pushPt(tx, ty, randRange(-0.05, 0.05), st, ar, randRange(0.95, 1.85), fade * randRange(0.24, 0.68), lerp(0.16, 0.78, fade * 0.8), 3, fade, 0.0, rand());
+      }
+      for (let i = 0; i < 1350; i++) {
+        let tx, ty;
+        if (rand() < 0.58) {
+          const y = lerp(-0.10, 0.35, rand());
+          const hw = headHalfWidth(y);
+          const side = rand() < 0.5 ? -1 : 1;
+          tx = side * (hw + Math.pow(rand(), 1.8) * 0.075);
+          ty = y + randRange(-0.015, 0.015);
+        } else {
+          const ax = lerp(0.09, 0.44, rand());
+          const side = rand() < 0.5 ? -1 : 1;
+          tx = side * ax;
+          ty = shoulderTopY(ax) + Math.pow(rand(), 1.6) * 0.075;
+          if (ty < -0.50) ty = -0.50;
+        }
+        const [st, ar] = computeTiming(tx, ty, 3);
+        pushPt(tx, ty, randRange(-0.06, 0.06), st, ar, randRange(0.85, 1.65), randRange(0.16, 0.58), randRange(0.12, 0.72), 3, 0.55, 0.0, rand());
+      }
+
+      // 2E-2. DETAILED STERNUM CENTER-POINT NEURAL CORE (3D sphere shell + counter-rotating gyro rings + radial filaments!)
+      // layerType = 4 -> handled with dedicated 3D rotation & energy pulse in BUST_VS!
+      // Tight inner cyan-white 3D plasma core shell
+      for (let i = 0; i < 340; i++) {
+        const phi = Math.acos(randRange(-1, 1));
+        const theta = rand() * Math.PI * 2;
+        const r = 0.022 + randRange(-0.002, 0.002);
+        const lx = r * Math.sin(phi) * Math.cos(theta);
+        const ly = r * Math.sin(phi) * Math.sin(theta);
+        const lz = r * Math.cos(phi);
+        const isEquatorial = Math.abs(Math.cos(phi)) < 0.25;
+        pushPt(lx, ORB_POS[1] + ly, lz + 0.072, 0.0, 0.45,
+          isEquatorial ? randRange(1.3, 2.0) : randRange(0.95, 1.5),
+          isEquatorial ? randRange(0.75, 1.0) : randRange(0.38, 0.72),
+          isEquatorial ? randRange(0.88, 1.05) : randRange(0.38, 0.85),
+          4, isEquatorial ? 0.9 : 0.4, 0.0, theta);
+      }
+
+      // 3 tilted counter-rotating orbital gyro rings (2 electric cyan, 1 fiery amber-gold!)
+      const gyroRings = [
+        { r: 0.036, count: 150, colLow: 0.55, colHigh: 1.02, id: 1.0 },
+        { r: 0.049, count: 170, colLow: 1.48, colHigh: 2.02, id: 2.0 },
+        { r: 0.062, count: 180, colLow: 0.25, colHigh: 0.94, id: 3.0 },
+      ];
+      for (const ring of gyroRings) {
+        for (let i = 0; i < ring.count; i++) {
+          const ang = (i / ring.count) * Math.PI * 2;
+          // Create crisp technical dashed segments on the middle/outer rings
+          if (ring.id === 3.0 && (i % 15) > 9) continue;
+          const jitter = randRange(-0.0012, 0.0012);
+          const lx = Math.cos(ang) * (ring.r + jitter);
+          const ly = Math.sin(ang) * (ring.r + jitter);
+          const isNode = ring.id === 2.0 && (i % 42 === 0);
+          pushPt(lx, ORB_POS[1] + ly, 0.075, 0.15 + ring.id * 0.18, 0.95 + ring.id * 0.35,
+            isNode ? 3.2 : randRange(1.05, 1.75),
+            isNode ? 1.0 : randRange(0.45, 0.88),
+            isNode ? 2.04 : lerp(ring.colLow, ring.colHigh, 0.5 + 0.5 * Math.sin(ang * 3.0)),
+            4, isNode ? 1.0 : 0.6, ring.id, ang);
+        }
+      }
+
+      // Fine radiating horizontal & diagonal synaptic spark tendrils anchoring core into lower chest
+      for (let ray = 0; ray < 12; ray++) {
+        const ang = (ray / 12) * Math.PI * 2;
+        const maxR = (ray % 3 === 0) ? 0.095 : 0.068;
+        const steps = 14;
+        for (let s = 0; s < steps; s++) {
+          const f = (s + 1) / steps;
+          const rr = lerp(0.024, maxR, f);
+          const lx = Math.cos(ang) * rr;
+          const ly = Math.sin(ang) * rr * 0.82;
+          const isGold = ray % 3 === 0;
+          pushPt(lx, ORB_POS[1] + ly, 0.070, 0.3, 1.8 + f * 0.8,
+            lerp(1.75, 0.95, f), (1.0 - f) * randRange(0.45, 0.85),
+            isGold ? lerp(1.92, 1.42, f) : lerp(0.95, 0.25, f),
+            4, 1.0 - f, 4.0, ang);
+        }
+      }
+
+      // Soft radial ambient cyan aura dust hugging sternum center
+      for (let i = 0; i < 240; i++) {
+        const ang = rand() * Math.PI * 2;
+        const r = Math.pow(rand(), 0.72) * 0.078;
+        pushPt(Math.cos(ang) * r, ORB_POS[1] + Math.sin(ang) * r * 0.86, 0.062, 0.05, 0.85,
+          randRange(0.95, 1.85), lerp(0.68, 0.10, r / 0.078), lerp(0.92, 0.20, r / 0.078), 3, 0.75, 0.0, ang);
+      }
+
+      const bustParticleCount = ptList.length / FLOATS_PER_PT;
+      const bustData = new Float32Array(ptList);
+
+      // -------------------------------------------------------------------
+      // 3. "FULL 'ALIVE' BACKGROUND" — Full-Bleed Glowing Mountain-Wave Ridges
+      // -------------------------------------------------------------------
+      const waveList = [];
+      const WAVE_FLOATS = 8;
+      function ridgeHeight(side, dist, layerIdx) {
+        const env = smoothstep(0.0, 0.24, dist);
+        const peakBump = 0.16 * Math.exp(-Math.pow((dist - 0.62) / 0.22, 2)) + 0.11 * Math.exp(-Math.pow((dist - 0.22) / 0.14, 2));
+        const p1 = Math.sin(dist * 9.5 + layerIdx * 0.92 + side * 0.8) * 0.068;
+        const p2 = Math.cos(dist * 19.5 - layerIdx * 0.75) * 0.032;
+        const p3 = Math.sin(dist * 34.0 + side * 1.9 + layerIdx * 0.45) * 0.015;
+        return -0.34 + 0.24 * env + peakBump + (p1 + p2 + p3) * (0.55 + 0.45 * env) - layerIdx * 0.025;
+      }
+
+      const LAYERS = 22;
+      for (const side of [-1, 1]) {
+        for (let l = 0; l < LAYERS; l++) {
+          const lf = l / (LAYERS - 1);
+          const count = 240;
+          for (let i = 0; i < count; i++) {
+            const dist = lerp(0.0, 1.0, i / (count - 1));
+            const x = side * lerp(0.14, 1.08, dist);
+            const y = ridgeHeight(side, dist, l) + randRange(-0.006, 0.006);
+            if (y < -0.52 || y > 0.28) continue;
+
+            const isCrest = l < 3 ? 1.0 : 0.0;
+            const clearCenter = smoothstep(0.14, 0.26, Math.abs(x));
+            const colorMix = lerp(0.18, 0.96, (1.0 - lf * 0.72) + isCrest * 0.14);
+            const alpha = (lerp(0.92, 0.28, lf) + isCrest * 0.34) * clearCenter;
+            const size = lerp(2.55, 1.35, lf) + isCrest * 0.85;
+            waveList.push(x, y, -0.32 - lf * 0.30, colorMix, clamp(alpha, 0, 1), size, rand(), l);
+          }
+        }
+      }
+
+      for (let i = 0; i < 2000; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const dist = rand();
+        const x = side * lerp(0.14, 1.08, dist);
+        const y = lerp(-0.52, 0.22, Math.pow(rand(), 0.78));
+        waveList.push(x, y, randRange(-0.6, -0.22), randRange(0.22, 0.96), randRange(0.24, 0.72), randRange(1.25, 2.5), rand(), rand() * 20);
+      }
+
+      function addWingLightning(chain, warm, density) {
+        for (let s = 0; s < chain.length - 1; s++) {
+          const [x0, y0] = chain[s];
+          const [x1, y1] = chain[s + 1];
+          let px = x0, py = y0;
+          const steps = 12;
+          for (let k = 1; k <= steps; k++) {
+            const f = k / steps;
+            const nx = lerp(x0, x1, f) + (k === steps ? 0 : randRange(-0.020, 0.020));
+            const ny = lerp(y0, y1, f) + (k === steps ? 0 : randRange(-0.020, 0.020));
+            for (let d = 0; d < density; d++) {
+              const df = rand();
+              const isCore = d < density * 0.52;
+              const sp = isCore ? 0.0055 : 0.022;
+              const bx = lerp(px, nx, df) + (rand() - 0.5) * sp;
+              const by = lerp(py, ny, df) + (rand() - 0.5) * sp;
+              const cMix = warm > 0.5 ? (isCore ? randRange(1.75, 2.06) : randRange(1.38, 1.72)) : randRange(0.62, 1.02);
+              const al = isCore ? randRange(0.78, 1.0) : randRange(0.35, 0.68);
+              const sz = isCore ? randRange(2.2, 3.8) : randRange(1.3, 2.5);
+              waveList.push(bx, by, -0.25, cMix, al, sz, rand(), 0.0);
+            }
+            px = nx; py = ny;
+          }
+        }
+      }
+
+      for (const side of [-1, 1]) {
+        addWingLightning([
+          [side * 0.24, -0.27],
+          [side * 0.39, -0.21],
+          [side * 0.55, -0.14],
+          [side * 0.72, -0.05],
+          [side * 0.90,  0.04],
+          [side * 1.06,  0.10]
+        ], 1.0, 22);
+        addWingLightning([
+          [side * 0.42, -0.46],
+          [side * 0.58, -0.37],
+          [side * 0.74, -0.27],
+          [side * 0.92, -0.18],
+          [side * 1.08, -0.10]
+        ], 0.95, 18);
+        addWingLightning([
+          [side * 0.20, -0.15],
+          [side * 0.35, -0.02],
+          [side * 0.54,  0.06],
+          [side * 0.72,  0.12],
+          [side * 0.92,  0.06],
+          [side * 1.06, -0.02]
+        ], 0.15, 16);
+      }
+
+      const waveCount = waveList.length / WAVE_FLOATS;
+      const waveData = new Float32Array(waveList);
+
+      function packSegments(segs) {
+        const arr = new Float32Array(segs.length * 2 * 6);
+        let o = 0;
+        for (const s of segs) {
+          const sd = rand();
+          const st = s.st !== undefined ? s.st : 0;
+          const ar = s.ar !== undefined ? s.ar : 0;
+          arr[o++] = s.x0; arr[o++] = s.y0; arr[o++] = st; arr[o++] = ar; arr[o++] = s.warm; arr[o++] = sd;
+          arr[o++] = s.x1; arr[o++] = s.y1; arr[o++] = st; arr[o++] = ar; arr[o++] = s.warm; arr[o++] = sd;
+        }
+        return arr;
+      }
+      const neckLineData = packSegments(boltSegments);
+      const neckLineVerts = boltSegments.length * 2;
+
+      // -------------------------------------------------------------------
+      // 4. WebGL2 Shaders — Rich Saturated Orange & Electric Cyan Palette
+      // -------------------------------------------------------------------
+      function compile(type, src) {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          throw new Error(gl.getShaderInfoLog(sh) + '\n' + src);
+        }
+        return sh;
+      }
+      function makeProgram(vs, fs) {
+        const p = gl.createProgram();
+        gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+        gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+        gl.linkProgram(p);
+        if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+          throw new Error(gl.getProgramInfoLog(p));
+        }
+        return p;
+      }
+
+      const PALETTE_GLSL = `
+        vec3 evalPalette(float m) {
+          vec3 deepBlue = vec3(0.02, 0.28, 0.96);
+          vec3 elecBlue = vec3(0.04, 0.64, 1.00);
+          vec3 cyan     = vec3(0.16, 0.88, 1.00);
+          vec3 fieryOrg = vec3(1.00, 0.36, 0.01);
+          vec3 amber    = vec3(1.00, 0.58, 0.05);
+          vec3 gold     = vec3(1.00, 0.80, 0.22);
+          if (m < 0.52) return mix(deepBlue, elecBlue, smoothstep(0.0, 0.52, m));
+          if (m < 1.02) return mix(elecBlue, cyan, smoothstep(0.52, 1.02, m));
+          if (m < 1.42) return mix(cyan, fieryOrg, smoothstep(1.02, 1.42, m));
+          if (m < 1.76) return mix(fieryOrg, amber, smoothstep(1.42, 1.76, m));
+          return mix(amber, gold, smoothstep(1.76, 2.04, m));
+        }
+      `;
+
+      const PROJ_HELPER = `
+        vec2 worldToClip(vec3 pos, float aspect) {
+          float camZ = 1.95;
+          float z = camZ - pos.z;
+          float halfH = 0.5 * max(1.0, 0.96 / max(aspect, 0.32));
+          float halfW = halfH * aspect;
+          return vec2((pos.x * (camZ / z)) / halfW, (pos.y * (camZ / z)) / halfH);
+        }
+        vec2 uvToWorld(vec2 uv, float aspect) {
+          float halfH = 0.5 * max(1.0, 0.96 / max(aspect, 0.32));
+          float halfW = halfH * aspect;
+          return vec2((uv.x - 0.5) * 2.0 * halfW, (uv.y - 0.5) * 2.0 * halfH);
+        }
+      `;
+
+      const FULL_VS = `#version 300 es
+        in vec2 aPos;
+        out vec2 vUv;
+        void main() {
+          vUv = aPos * 0.5 + 0.5;
+          gl_Position = vec4(aPos, 0.0, 1.0);
+        }
+      `;
+
+      const BG_FS = `#version 300 es
+        precision highp float;
+        in vec2 vUv;
+        out vec4 fragColor;
+        uniform float uAspect;
+        uniform float uTime;
+        uniform float uRealTime;
+        uniform float uAliveMix;
+        uniform vec2 uPointer;
+
+        ${PROJ_HELPER}
+
+        void main() {
+          vec2 p = uvToWorld(vUv, uAspect);
+
+          vec3 col = vec3(0.008, 0.018, 0.048);
+          float vignette = 1.0 - smoothstep(0.32, 1.15, length(p * vec2(0.82, 1.12)));
+          col += vec3(0.006, 0.018, 0.046) * vignette;
+
+          float bustProg = smoothstep(0.8, 3.8, uTime);
+          vec2 faceCenter = vec2(0.0, 0.095) + uPointer * 0.016;
+
+          float coreGlowMix = smoothstep(2.00, 3.60, uTime);
+          float breathe = 1.0 + 0.06 * sin(uRealTime * 2.1);
+          float fDist = length((p - faceCenter) / vec2(0.106, 0.122));
+
+          // Subtle cobalt ambient behind head; only suppress inside orange core once orange core actually ignites!
+          float headGlow = exp(-dot(p - faceCenter, p - faceCenter) * 7.5) * mix(1.0, smoothstep(0.45, 1.45, fDist), coreGlowMix);
+          col += vec3(0.006, 0.062, 0.22) * headGlow * (0.24 + 0.45 * bustProg);
+
+          col += vec3(0.88, 0.28, 0.00) * exp(-fDist * fDist * 2.1) * coreGlowMix * breathe * 0.72;
+          col += vec3(1.00, 0.50, 0.03) * exp(-fDist * fDist * 5.2) * coreGlowMix * breathe * 0.42;
+
+          float crownDist = length((p - vec2(0.0, 0.28)) / vec2(0.18, 0.15));
+          col += vec3(0.01, 0.18, 0.56) * exp(-crownDist * crownDist * 2.8) * smoothstep(1.6, 3.2, uTime) * 0.36;
+
+          float ringR = length(p - faceCenter);
+          float rMask = 0.0;
+          rMask += exp(-pow((ringR - 0.195) / 0.0018, 2.0));
+          rMask += exp(-pow((ringR - 0.268) / 0.0018, 2.0));
+          rMask += exp(-pow((ringR - 0.342) / 0.0017, 2.0));
+          rMask += exp(-pow((ringR - 0.418) / 0.0016, 2.0));
+          col += vec3(0.06, 0.48, 0.88) * rMask * (0.022 * bustProg + 0.065 * uAliveMix);
+
+          vec2 orbPos = vec2(0.0, -0.415);
+          vec2 dp = p - orbPos;
+          float oDist = length(dp);
+          float oAng = atan(dp.y, dp.x);
+          float orbPulse = 1.0 + 0.09 * sin(uRealTime * 3.8);
+          float detailMix = smoothstep(0.6, 2.4, uTime);
+          float orbStrength = mix(1.0, 0.78, uAliveMix) * mix(1.0, 0.84, smoothstep(4.2, 5.1, uTime));
+
+          // Multi-layer glowing core bloom (cyan halo + faint warm golden inner ignition)
+          col += vec3(0.01, 0.24, 0.96) * exp(-oDist * 18.0) * orbStrength * 0.88 * orbPulse;
+          col += vec3(0.08, 0.66, 1.00) * exp(-oDist * 48.0) * orbStrength * 1.02 * orbPulse;
+          col += vec3(0.95, 0.54, 0.08) * exp(-oDist * 88.0) * detailMix * 0.36 * (0.85 + 0.15 * sin(uRealTime * 5.2));
+          col += vec3(0.78, 0.96, 1.00) * exp(-oDist * 145.0) * orbStrength * 1.85;
+
+          // Precision vector holographic reactor rings centered on body core (zero pixelation at any zoom!)
+          float segInner = smoothstep(-0.15, 0.15, sin(oAng * 6.0 - uRealTime * 1.65));
+          float ring1 = exp(-pow((oDist - 0.026) / 0.0014, 2.0)) * (0.35 + 0.65 * segInner);
+          float ticks = smoothstep(0.45, 0.85, cos(oAng * 18.0 + uRealTime * 0.95));
+          float ring2 = exp(-pow((oDist - 0.041) / 0.0022, 2.0)) * ticks;
+          float segOuter = smoothstep(-0.25, 0.10, sin(oAng * 3.0 - uRealTime * 0.62));
+          float ring3 = exp(-pow((oDist - 0.056) / 0.0012, 2.0)) * (0.28 + 0.72 * segOuter);
+          float ringGold = exp(-pow((oDist - 0.033) / 0.0010, 2.0)) * (0.45 + 0.55 * sin(oAng * 4.0 + uRealTime * 1.9));
+
+          col += vec3(0.14, 0.84, 1.00) * (ring1 * 0.85 + ring2 * 0.55 + ring3 * 0.42) * detailMix;
+          col += vec3(1.00, 0.62, 0.12) * ringGold * 0.58 * detailMix;
+
+          // Smooth expanding energy sonar ripples pulsing outward across the chest!
+          float rip1 = fract(uRealTime * 0.48);
+          float rip2 = fract(uRealTime * 0.48 + 0.5);
+          float rW1 = exp(-pow((oDist - rip1 * 0.24) / 0.004, 2.0)) * (1.0 - rip1) * (1.0 - rip1);
+          float rW2 = exp(-pow((oDist - rip2 * 0.24) / 0.004, 2.0)) * (1.0 - rip2) * (1.0 - rip2);
+          col += vec3(0.10, 0.66, 1.00) * (rW1 + rW2) * 0.34 * detailMix * smoothstep(0.015, 0.04, oDist);
+
+          // Fine crosshair micro-reticle inside the sternum node
+          float chX = exp(-pow(dp.y / 0.0009, 2.0)) * smoothstep(0.046, 0.028, abs(dp.x)) * smoothstep(0.008, 0.016, abs(dp.x));
+          float chY = exp(-pow(dp.x / 0.0009, 2.0)) * smoothstep(0.046, 0.028, abs(dp.y)) * smoothstep(0.008, 0.016, abs(dp.y));
+          col += vec3(0.28, 0.90, 1.00) * (chX + chY) * 0.48 * detailMix;
+
+          float wingMask = smoothstep(0.14, 0.58, abs(p.x)) * exp(-pow((p.y + 0.20) / 0.30, 2.0));
+          col += vec3(0.012, 0.11, 0.34) * wingMask * uAliveMix * 0.72;
+
+          fragColor = vec4(col, 1.0);
+        }
+      `;
+
+      const BUST_VS = `#version 300 es
+        precision highp float;
+        in vec3 aTarget;
+        in vec2 aTiming;
+        in vec4 aMeta;
+        in vec4 aExtra;
+        in vec3 aSwirl;
+
+        uniform float uAspect;
+        uniform float uTime;
+        uniform float uRealTime;
+        uniform float uAliveMix;
+        uniform float uHumanMix;
+        uniform float uPointScale;
+        uniform vec2 uPointer;
+
+        out vec3 vColor;
+        out float vAlpha;
+
+        ${PALETTE_GLSL}
+        ${PROJ_HELPER}
+
+        void main() {
+          float start = aTiming.x;
+          float arrive = aTiming.y;
+          float size = aMeta.x;
+          float alpha = aMeta.y;
+          float colorMix = aMeta.z;
+          float layerType = aMeta.w;
+          float s1 = aExtra.x;
+          float s2 = aExtra.y;
+          float rimW = aExtra.z;
+          float coreW = aExtra.w;
+
+          vec3 target = aTarget;
+
+          if (coreW > 0.04 && layerType < 0.5) {
+            target.y += sin(target.x * 46.0 - uRealTime * 3.4 + target.y * 16.0) * 0.0068 * coreW;
+          }
+
+          if (layerType > 3.5 && layerType < 4.5) {
+            // Dedicated 3D rotating sternum center-point core animation!
+            vec3 orbC = vec3(0.0, -0.415, 0.072);
+            vec3 loc = target - orbC;
+            if (coreW < 0.5) {
+              // Inner 3D rotating sphere shell with gentle heartbeat pulse
+              float aY = uRealTime * 1.15;
+              float c1 = cos(aY), s1r = sin(aY);
+              loc = vec3(loc.x * c1 + loc.z * s1r, loc.y, -loc.x * s1r + loc.z * c1);
+              loc *= 1.0 + 0.08 * sin(uRealTime * 3.8);
+            } else if (coreW < 1.5) {
+              // Inner tilted cyan gyro ring spinning clockwise
+              float aZ = -uRealTime * 1.45;
+              float cZ = cos(aZ), sZ = sin(aZ);
+              vec2 rxy = vec2(loc.x * cZ - loc.y * sZ, loc.x * sZ + loc.y * cZ);
+              float tX = 0.52;
+              loc = vec3(rxy.x, rxy.y * cos(tX), rxy.y * sin(tX));
+            } else if (coreW < 2.5) {
+              // Middle amber-gold tilted gyro ring counter-rotating!
+              float aZ = uRealTime * 0.95;
+              float cZ = cos(aZ), sZ = sin(aZ);
+              vec2 rxy = vec2(loc.x * cZ - loc.y * sZ, loc.x * sZ + loc.y * cZ);
+              float tX = -0.62, tY = 0.35;
+              vec3 v1 = vec3(rxy.x, rxy.y * cos(tX), rxy.y * sin(tX));
+              loc = vec3(v1.x * cos(tY) + v1.z * sin(tY), v1.y, -v1.x * sin(tY) + v1.z * cos(tY));
+            } else if (coreW < 3.5) {
+              // Outer precision segmented calibration ring rotating smoothly
+              float aZ = -uRealTime * 0.42;
+              float cZ = cos(aZ), sZ = sin(aZ);
+              loc = vec3(loc.x * cZ - loc.y * sZ, loc.x * sZ + loc.y * cZ, loc.z);
+            } else {
+              // Radiating synaptic tendrils pulsing outward from sternum core!
+              float pulseWave = fract(uRealTime * 0.95);
+              float d = length(loc.xy);
+              float glow = exp(-pow((d - pulseWave * 0.10) / 0.016, 2.0));
+              alpha = min(1.0, alpha + glow * 0.55);
+              colorMix = clamp(colorMix + glow * 0.25, 0.0, 2.06);
+            }
+            target = orbC + loc;
+          } else if (layerType > 2.5) {
+            target.x += sin(uRealTime * 1.45 + s1 * 6.28318) * 0.010;
+            target.y += fract(s2 + uRealTime * 0.055) * (target.y > 0.28 ? 0.024 : 0.010);
+          } else {
+            target.y += sin(uRealTime * 1.6) * 0.0028;
+          }
+
+          // Synchronized golden energy pulse shooting UP the Y-tree neck lightning from the sternum core!
+          float coreUpPulse = 0.0;
+          if (layerType > 1.5 && layerType < 2.5) {
+            float wave = fract(uRealTime * 0.85 - (target.y + 0.42) * 2.2);
+            coreUpPulse = exp(-pow((wave - 0.12) / 0.11, 2.0));
+            colorMix = clamp(colorMix + coreUpPulse * 0.28, 0.0, 2.06);
+            alpha = min(1.0, alpha + coreUpPulse * 0.30);
+          }
+
+          float yaw = uPointer.x * 0.14;
+          float pitch = -uPointer.y * 0.08;
+          float cy = cos(yaw), sy = sin(yaw);
+          float cp = cos(pitch), sp = sin(pitch);
+          float rx = target.x * cy + target.z * sy;
+          float rz = -target.x * sy + target.z * cy;
+          float ry = target.y * cp - rz * sp;
+          rz = target.y * sp + rz * cp;
+          target = vec3(rx, ry, rz);
+
+          float rawP = clamp((uTime - start) / max(0.05, arrive - start), 0.0, 1.0);
+          float p = rawP * rawP * (3.0 - 2.0 * rawP);
+          float riseAmt = smoothstep(0.0, 2.35, uTime);
+          float tailFade = smoothstep(0.0, 0.22, uTime);
+
+          vec3 orb = vec3(0.0, -0.415, 0.02);
+          float streamU = clamp(rawP * 0.90 + s1 * 0.10, 0.0, 1.0);
+
+          vec3 q0 = orb;
+          vec3 q1 = vec3(mix(0.38, 0.48, riseAmt), mix(-0.30, -0.08, riseAmt), 0.14);
+          vec3 q2 = vec3(mix(0.34, 0.40, riseAmt), mix( 0.04,  0.34, riseAmt), 0.16);
+          vec3 q3 = vec3(mix(-0.34, target.x * 0.95, smoothstep(0.35, 1.95, uTime)),
+                         mix(-0.38, target.y, smoothstep(0.25, 2.25, uTime)),
+                         target.z);
+
+          float omt = 1.0 - streamU;
+          vec3 curvePos = omt*omt*omt*q0
+                        + 3.0*omt*omt*streamU*q1
+                        + 3.0*omt*streamU*streamU*q2
+                        + streamU*streamU*streamU*q3;
+
+          float spread = sin(streamU * 3.14159) * mix(0.066, 0.106, riseAmt) * (1.0 - 0.65 * p);
+          curvePos.x += (aSwirl.y * 0.72 + sin(uTime * 2.1 + s1 * 12.0) * 0.28) * spread;
+          curvePos.y += (aSwirl.z * 0.68 + cos(uTime * 1.8 + s2 * 11.0) * 0.25) * spread;
+          curvePos.z += sin(streamU * 6.28 + s1 * 6.28) * spread * 0.72;
+
+          float isLaunched = uTime >= start ? 1.0 : 0.0;
+          vec3 pos;
+          float drawAlpha = alpha;
+          float drawColorMix = colorMix;
+
+          if (rawP < 1.0) {
+            float lockBlend = pow(p, 1.38);
+            pos = mix(curvePos, target, lockBlend);
+
+            if (target.x > 0.10 && rawP < 0.94 && uTime > 2.35) {
+              float wispPush = (1.0 - rawP) * smoothstep(2.35, 3.55, uTime);
+              pos.x += 0.13 * wispPush * (0.45 + 0.55 * s2);
+              pos.y += 0.065 * wispPush * aSwirl.z;
+            }
+
+            float preFade = mix(0.45, 0.96, smoothstep(0.0, 0.72, uTime));
+            drawAlpha = mix(alpha * 0.78 * preFade, alpha, lockBlend) * tailFade;
+
+            float flyCol = mix(0.24, 0.94, s1 * 0.75 + 0.15);
+            if (coreW > 0.08 && uTime > 1.65) {
+              float ignite = smoothstep(1.65, 2.30, uTime) * (0.55 + 0.45 * s2);
+              flyCol = mix(flyCol, mix(1.48, 2.02, s1), ignite);
+              drawAlpha = max(drawAlpha, 0.68 * ignite);
+            }
+            float warmLock = smoothstep(0.25, 0.85, rawP) * smoothstep(1.78, 2.65, uTime);
+            drawColorMix = mix(flyCol, colorMix, max(warmLock, lockBlend));
+
+            if (isLaunched < 0.5) {
+              float earlyStream = smoothstep(0.0, 0.30, uTime);
+              float sU = fract(s1 + uTime * 0.13);
+              float o2 = 1.0 - sU;
+              vec3 eq = o2*o2*o2*orb
+                      + 3.0*o2*o2*sU*vec3(0.45, -0.22, 0.10)
+                      + 3.0*o2*sU*sU*vec3(0.32,  0.08, 0.12)
+                      + sU*sU*sU*vec3(-0.36, -0.36, 0.0);
+              eq.x += aSwirl.y * 0.056 * sin(sU * 3.14159);
+              eq.y += aSwirl.z * 0.044 * sin(sU * 3.14159);
+              pos = eq;
+              drawAlpha = 0.28 * earlyStream * (1.0 - smoothstep(1.15, 2.85, uTime)) * (0.28 + 0.72 * sin(sU * 3.14159));
+              drawColorMix = mix(0.22, 0.92, s2);
+            }
+          } else {
+            pos = target;
+          }
+
+          float twinkle = 0.84 + 0.16 * sin(uRealTime * (2.6 + s1 * 3.2) + s2 * 25.0);
+          drawAlpha *= twinkle;
+
+          vec2 ptrWorld = uPointer * vec2(0.55, 0.38);
+          vec2 dPtr = pos.xy - ptrWorld;
+          float ptrLen = length(dPtr);
+          if (ptrLen < 0.14 && length(uPointer) > 0.02) {
+            float rep = (1.0 - ptrLen / 0.14);
+            pos.xy += normalize(dPtr + 0.0001) * rep * rep * 0.030;
+            drawAlpha = min(1.0, drawAlpha + rep * 0.22);
+          }
+
+          gl_Position = vec4(worldToClip(pos, uAspect), 0.0, 1.0);
+          float camZ = 1.95;
+          float depthScale = clamp(camZ / (camZ - pos.z), 0.84, 1.22);
+          gl_PointSize = clamp(size * uPointScale * depthScale * (1.0 + 0.16 * rimW), 1.2, 11.5);
+
+          vColor = evalPalette(drawColorMix);
+          vColor *= (1.0 + 0.34 * rimW * rawP + 0.24 * coreW * rawP * (layerType < 0.5 ? 1.0 : 0.0) + 0.26 * coreUpPulse + 0.08 * uAliveMix);
+          vAlpha = clamp(drawAlpha, 0.0, 1.0) * uHumanMix;
+        }
+      `;
+
+      const PARTICLE_FS = `#version 300 es
+        precision highp float;
+        in vec3 vColor;
+        in float vAlpha;
+        out vec4 fragColor;
+        void main() {
+          vec2 c = gl_PointCoord - 0.5;
+          float r = length(c);
+          if (r > 0.5) discard;
+          float core = exp(-r * r * 11.5);
+          float halo = smoothstep(0.5, 0.04, r) * 0.82;
+          float a = (core * 1.12 + halo * 0.62) * vAlpha;
+          vec3 col = vColor * (1.18 + core * 0.95);
+          fragColor = vec4(col * a, a);
+        }
+      `;
+
+      const WAVE_VS = `#version 300 es
+        precision highp float;
+        in vec3 aPos;
+        in float aColorMix;
+        in float aAlpha;
+        in float aSize;
+        in float aSeed;
+        in float aRidge;
+
+        uniform float uAspect;
+        uniform float uRealTime;
+        uniform float uAliveMix;
+        uniform float uPointScale;
+        uniform vec2 uPointer;
+
+        out vec3 vColor;
+        out float vAlpha;
+
+        ${PALETTE_GLSL}
+        ${PROJ_HELPER}
+
+        void main() {
+          vec3 p = aPos;
+          float ripple = sin(abs(p.x) * 12.0 - uRealTime * 1.4 + aRidge * 0.42) * 0.014
+                       + cos(abs(p.x) * 22.0 + uRealTime * 1.0 + aSeed * 3.1) * 0.007;
+          p.y += ripple;
+          p.x -= uPointer.x * 0.028;
+          p.y -= uPointer.y * 0.016;
+
+          gl_Position = vec4(worldToClip(p, uAspect), 0.0, 1.0);
+          float camZ = 1.95;
+          float twinkle = 0.78 + 0.22 * sin(uRealTime * (2.2 + aSeed * 2.5) + aSeed * 40.0);
+          gl_PointSize = clamp(aSize * uPointScale * (camZ / (camZ - p.z)), 1.0, 9.5);
+          vColor = evalPalette(aColorMix) * (aColorMix > 1.35 ? 1.18 : 1.06);
+          vAlpha = aAlpha * uAliveMix * twinkle;
+        }
+      `;
+
+      const LINE_VS = `#version 300 es
+        precision highp float;
+        in vec2 aPos;
+        in vec2 aTiming;
+        in float aWarm;
+        in float aSeed;
+
+        uniform float uAspect;
+        uniform float uTime;
+        uniform float uRealTime;
+        uniform float uVisibility;
+        uniform vec2 uPointer;
+        uniform float uParallax;
+
+        out vec3 vColor;
+        out float vAlpha;
+
+        ${PROJ_HELPER}
+
+        void main() {
+          vec2 p = aPos;
+          p.x += sin(uRealTime * 14.0 + aSeed * 62.0) * 0.0012 + uPointer.x * uParallax;
+          p.y += uPointer.y * uParallax * 0.6;
+          gl_Position = vec4(worldToClip(vec3(p, 0.06), uAspect), 0.0, 1.0);
+
+          float reveal = aTiming.y <= 0.01 ? 1.0 : smoothstep(aTiming.x + 0.45, aTiming.y + 0.12, uTime);
+          float pulse = 0.80 + 0.20 * sin(uRealTime * 7.5 + aSeed * 31.0);
+          float wave = fract(uRealTime * 0.85 - (p.y + 0.42) * 2.2);
+          float upPulse = exp(-pow((wave - 0.12) / 0.11, 2.0));
+
+          vec3 goldCol = mix(vec3(1.0, 0.36, 0.02), vec3(1.0, 0.78, 0.22), clamp(aWarm + upPulse * 0.45, 0.0, 1.0));
+          vec3 blueCol = vec3(0.08, 0.68, 1.0);
+          vColor = mix(blueCol, goldCol, clamp(aWarm * 1.15, 0.0, 1.0)) * (1.0 + 0.65 * upPulse);
+          vAlpha = reveal * uVisibility * pulse * (0.30 + 0.65 * aWarm + 0.25 * upPulse);
+        }
+      `;
+
+      const LINE_FS = `#version 300 es
+        precision highp float;
+        in vec3 vColor;
+        in float vAlpha;
+        out vec4 fragColor;
+        void main() {
+          fragColor = vec4(vColor * vAlpha * 0.92, vAlpha);
+        }
+      `;
+
+      const BLUR_FS = `#version 300 es
+        precision highp float;
+        in vec2 vUv;
+        out vec4 fragColor;
+        uniform sampler2D uTex;
+        uniform vec2 uDir;
+        uniform float uThreshold;
+        void main() {
+          float w[5];
+          w[0] = 0.227027; w[1] = 0.1945946; w[2] = 0.1216216; w[3] = 0.054054; w[4] = 0.016216;
+          vec3 acc = vec3(0.0);
+          for (int i = -4; i <= 4; i++) {
+            float wi = (i == 0) ? w[0] : ((abs(i) == 1) ? w[1] : ((abs(i) == 2) ? w[2] : ((abs(i) == 3) ? w[3] : w[4])));
+            vec3 s = texture(uTex, vUv + uDir * float(i)).rgb;
+            if (uThreshold > 0.0) {
+              float l = max(s.r, max(s.g, s.b));
+              s *= smoothstep(uThreshold, uThreshold + 0.25, l);
+            }
+            acc += s * wi;
+          }
+          fragColor = vec4(acc, 1.0);
+        }
+      `;
+
+      const COMP_FS = `#version 300 es
+        precision highp float;
+        in vec2 vUv;
+        out vec4 fragColor;
+        uniform sampler2D uScene;
+        uniform sampler2D uBloomTight;
+        uniform sampler2D uBloomWide;
+        uniform float uGlass;
+        uniform vec3 uThemePrimary;
+        uniform vec3 uThemeAccent;
+        uniform vec3 uThemeBright;
+
+        void main() {
+          vec3 base = texture(uScene, vUv).rgb;
+          vec3 b1 = texture(uBloomTight, vUv).rgb;
+          vec3 b2 = texture(uBloomWide, vUv).rgb;
+          // Keep full vivid HDR bloom for both the core sphere and humanoid true form
+          float tightAmt = mix(0.84, 0.92, uGlass);
+          float wideAmt = mix(0.52, 0.62, uGlass);
+          vec3 col = base * mix(1.12, 1.18, uGlass) + b1 * tightAmt + b2 * wideAmt;
+
+          float scan = 1.0 - mix(0.016, 0.008, uGlass) * (0.5 + 0.5 * sin(vUv.y * 880.0));
+          col *= scan;
+
+          vec3 mapped = col / (1.0 + col * mix(0.42, 0.36, uGlass));
+          float mLum = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+          mapped = mix(vec3(mLum), mapped, mix(1.24, 1.32, uGlass));
+
+          // Theme-reactive color mapping: keeps hot highlights crisp while syncing hues to active LUCAS theme
+          float peak = max(mapped.r, max(mapped.g, mapped.b));
+          float hot = smoothstep(0.68, 1.0, peak);
+          // Warm vs cool mask from the original dual-tone scene (warm orange core/lightning vs cool cyan body)
+          float warmMask = smoothstep(0.02, 0.32, mapped.r - mapped.b * 0.72);
+
+          vec3 deepCol = uThemePrimary * 0.38;
+          vec3 orbCol = mix(deepCol, uThemePrimary, smoothstep(0.04, 0.45, peak));
+          orbCol = mix(orbCol, uThemeAccent, smoothstep(0.42, 0.78, peak));
+          orbCol = mix(orbCol, mix(uThemeBright, vec3(1.0), 0.55), hot);
+          orbCol *= smoothstep(0.0, 0.06, peak);
+
+          vec3 bodyCol = mix(uThemePrimary, uThemeAccent, warmMask);
+          vec3 humCol = mix(bodyCol * (0.18 + peak * 1.18), mix(uThemeBright, vec3(1.0), 0.5), hot * 0.75);
+          humCol *= smoothstep(0.0, 0.03, peak);
+
+          vec3 themed = mix(humCol, orbCol, uGlass);
+          fragColor = vec4(clamp(themed, 0.0, 1.0), 1.0);
+        }
+      `;
+
+      // -------------------------------------------------------------------
+      // 4B. JARVIS Golden Core Sphere — Normal Standby Animation
+      //     (Pure obsidian black, blazing white-gold nucleus, 3D particle
+      //      shell, geodesic neural web, 7 thick glowing orbital ribbons,
+      //      and 36 tapered sunburst energy spikes)
+      // -------------------------------------------------------------------
+      const ORB_ROT_GLSL = `
+        mat3 orbRotX(float a) {
+          float c = cos(a), s = sin(a);
+          return mat3(1.0, 0.0, 0.0, 0.0, c, -s, 0.0, s, c);
+        }
+        mat3 orbRotY(float a) {
+          float c = cos(a), s = sin(a);
+          return mat3(c, 0.0, s, 0.0, 1.0, 0.0, -s, 0.0, c);
+        }
+        mat3 orbRotZ(float a) {
+          float c = cos(a), s = sin(a);
+          return mat3(c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0);
+        }
+        vec3 evalGold(float m) {
+          vec3 ember  = vec3(0.76, 0.19, 0.006);
+          vec3 orange = vec3(1.00, 0.44, 0.015);
+          vec3 amber  = vec3(1.00, 0.70, 0.11);
+          vec3 whiteG = vec3(1.00, 0.94, 0.56);
+          if (m < 0.45) return mix(ember, orange, smoothstep(0.0, 0.45, m));
+          if (m < 0.82) return mix(orange, amber, smoothstep(0.45, 0.82, m));
+          return mix(amber, whiteG, smoothstep(0.82, 1.0, m));
+        }
+      `;
+
+      const JARVIS_BG_FS = `#version 300 es
+        precision highp float;
+        in vec2 vUv;
+        out vec4 fragColor;
+        uniform float uAspect;
+        uniform float uRealTime;
+        uniform float uOrbMix;
+        uniform float uOrbScale;
+        uniform vec2 uPointer;
+
+        ${PROJ_HELPER}
+
+        void main() {
+          vec2 p = uvToWorld(vUv, uAspect) / max(uOrbScale, 0.05);
+          p -= uPointer * 0.012;
+          float d = length(p);
+          float pulse = 1.0 + 0.055 * sin(uRealTime * 3.1) + 0.025 * sin(uRealTime * 7.3);
+
+          // Pure obsidian black void with warm golden-orange solar core glow
+          vec3 col = vec3(0.0);
+          col += vec3(0.36, 0.085, 0.004) * exp(-(d * d) * 14.0) * 0.62;
+          col += vec3(0.95, 0.30, 0.008) * exp(-d * 9.8) * 0.78 * pulse;
+          col += vec3(1.00, 0.62, 0.06) * exp(-d * 21.5) * 1.12 * pulse;
+
+          // Blazing incandescent solar nucleus disk
+          float disk = smoothstep(0.062, 0.026, d);
+          float hotCenter = exp(-(d * d) * 620.0);
+          col += vec3(1.00, 0.84, 0.30) * disk * 1.15 * pulse;
+          col += vec3(1.00, 0.96, 0.72) * hotCenter * 2.10;
+
+          // Subtle crisp outer boundary halo ring around the particle sphere
+          float eDist = (d - 0.258) / 0.009;
+          col += vec3(1.00, 0.42, 0.02) * exp(-(eDist * eDist)) * 0.14 * (0.9 + 0.1 * sin(uRealTime * 2.2));
+
+          // Soft inner halo ring around core
+          float iDist = (d - 0.118) / 0.0045;
+          col += vec3(1.00, 0.56, 0.08) * exp(-(iDist * iDist)) * 0.22;
+
+          fragColor = vec4(col * uOrbMix, 1.0);
+        }
+      `;
+
+      // Golden core particle cloud geometry
+      const ORB_PT_FLOATS = 8; // x, y, z, size, alpha, colorMix, seed, layer (0=shell,1=inner,2=dust)
+      const orbPtsList = [];
+      const GOLDEN_ANGLE = Math.PI * (3.0 - Math.sqrt(5.0));
+
+      // Layer 0: Dense 3D Fibonacci spherical shell (radius ~0.244 - 0.276)
+      const SHELL_COUNT = 3400;
+      for (let i = 0; i < SHELL_COUNT; i++) {
+        const y0 = 1.0 - (i / (SHELL_COUNT - 1)) * 2.0;
+        const radAtY = Math.sqrt(Math.max(0.0, 1.0 - y0 * y0));
+        const theta = GOLDEN_ANGLE * i + randRange(-0.04, 0.04);
+        const r = 0.256 + randRange(-0.015, 0.018);
+        const x = Math.cos(theta) * radAtY * r;
+        const y = y0 * r;
+        const z = Math.sin(theta) * radAtY * r;
+        const isBright = rand() < 0.16;
+        orbPtsList.push(
+          x, y, z,
+          isBright ? randRange(2.1, 3.2) : randRange(1.05, 2.05),
+          isBright ? randRange(0.76, 1.0) : randRange(0.32, 0.72),
+          isBright ? randRange(0.72, 0.98) : randRange(0.18, 0.72),
+          rand(), 0.0
+        );
+      }
+
+      // Extra crisp rim-accent particles clustering tightly around outer golden shell bands
+      for (let i = 0; i < 650; i++) {
+        const phi = Math.acos(randRange(-1, 1));
+        const theta = rand() * Math.PI * 2;
+        const r = 0.264 + randRange(-0.006, 0.006);
+        orbPtsList.push(
+          r * Math.sin(phi) * Math.cos(theta),
+          r * Math.cos(phi),
+          r * Math.sin(phi) * Math.sin(theta),
+          randRange(1.15, 2.2), randRange(0.38, 0.85), randRange(0.45, 0.92),
+          rand(), 0.0
+        );
+      }
+
+      // Layer 1: Inner swirling plasma sparks around the molten sun core
+      for (let i = 0; i < 820; i++) {
+        const phi = Math.acos(randRange(-1, 1));
+        const theta = rand() * Math.PI * 2;
+        const r = lerp(0.058, 0.225, Math.pow(rand(), 0.75));
+        orbPtsList.push(
+          r * Math.sin(phi) * Math.cos(theta),
+          r * Math.cos(phi),
+          r * Math.sin(phi) * Math.sin(theta),
+          randRange(1.15, 2.45), randRange(0.34, 0.88),
+          lerp(0.95, 0.32, (r - 0.058) / 0.167),
+          rand(), 1.0
+        );
+      }
+
+      // Layer 2: Outer floating golden ember dust fading out beyond the sphere
+      for (let i = 0; i < 620; i++) {
+        const phi = Math.acos(randRange(-1, 1));
+        const theta = rand() * Math.PI * 2;
+        const r = lerp(0.275, 0.425, Math.pow(rand(), 1.35));
+        const fade = 1.0 - (r - 0.275) / 0.15;
+        orbPtsList.push(
+          r * Math.sin(phi) * Math.cos(theta),
+          r * Math.cos(phi),
+          r * Math.sin(phi) * Math.sin(theta),
+          randRange(0.85, 1.85), fade * randRange(0.26, 0.68), randRange(0.20, 0.80),
+          rand(), 2.0
+        );
+      }
+
+      const orbPtCount = orbPtsList.length / ORB_PT_FLOATS;
+      const orbPtData = new Float32Array(orbPtsList);
+
+      // Geodesic wireframe neural web connecting nearby Fibonacci nodes on 2 shells
+      const orbWebList = [];
+      function addGeodesicShell(nodeCount, radius, maxNeighbors, maxDist, brightness) {
+        const nodes = [];
+        for (let i = 0; i < nodeCount; i++) {
+          const y0 = 1.0 - (i / (nodeCount - 1)) * 2.0;
+          const rad = Math.sqrt(Math.max(0.0, 1.0 - y0 * y0));
+          const th = GOLDEN_ANGLE * i;
+          nodes.push([Math.cos(th) * rad * radius, y0 * radius, Math.sin(th) * rad * radius]);
+        }
+        const seen = new Set();
+        for (let i = 0; i < nodeCount; i++) {
+          const dists = [];
+          const a = nodes[i];
+          for (let j = 0; j < nodeCount; j++) {
+            if (i === j) continue;
+            const b = nodes[j];
+            const dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < maxDist * maxDist) dists.push([d2, j]);
+          }
+          dists.sort((u, v) => u[0] - v[0]);
+          const take = Math.min(maxNeighbors, dists.length);
+          for (let k = 0; k < take; k++) {
+            const j = dists[k][1];
+            const key = i < j ? `${i}_${j}` : `${j}_${i}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            const b = nodes[j];
+            const sVal = rand();
+            orbWebList.push(
+              a[0], a[1], a[2], brightness, sVal,
+              b[0], b[1], b[2], brightness, sVal
+            );
+          }
+        }
+      }
+      addGeodesicShell(180, 0.240, 4, 0.115, 0.50);
+      addGeodesicShell(92,  0.172, 4, 0.125, 0.42);
+      const orbWebVerts = orbWebList.length / 5;
+      const orbWebData = new Float32Array(orbWebList);
+
+      // 7 Thick Anti-Aliased 3D Glowing Orbital Gyroscope Ribbons (quad strips)
+      const ORB_RIBBON_FLOATS = 11; // px,py,pz, tx,ty,tz, side(-1/+1), halfW, ringId, ang, colBoost
+      const orbRibbonList = [];
+      const ORB_RINGS = [
+        { r: 0.256, w: 0.0052, segs: 120, boost: 1.00 },
+        { r: 0.236, w: 0.0062, segs: 120, boost: 1.15 },
+        { r: 0.214, w: 0.0060, segs: 112, boost: 1.18 },
+        { r: 0.192, w: 0.0058, segs: 108, boost: 1.12 },
+        { r: 0.168, w: 0.0052, segs: 96,  boost: 1.04 },
+        { r: 0.142, w: 0.0055, segs: 92,  boost: 1.24 },
+        { r: 0.115, w: 0.0046, segs: 84,  boost: 1.28 }
+      ];
+      ORB_RINGS.forEach((rg, rid) => {
+        for (let s = 0; s < rg.segs; s++) {
+          const a0 = (s / rg.segs) * Math.PI * 2;
+          const a1 = ((s + 1) / rg.segs) * Math.PI * 2;
+          const p0x = Math.cos(a0) * rg.r, p0y = Math.sin(a0) * rg.r;
+          const p1x = Math.cos(a1) * rg.r, p1y = Math.sin(a1) * rg.r;
+          const t0x = -Math.sin(a0), t0y = Math.cos(a0);
+          const t1x = -Math.sin(a1), t1y = Math.cos(a1);
+          // 2 triangles per segment: (0,-1), (0,+1), (1,-1), (0,+1), (1,+1), (1,-1)
+          const pushV = (px, py, tx, ty, side, ang) => {
+            orbRibbonList.push(px, py, 0.0, tx, ty, 0.0, side, rg.w, rid, ang, rg.boost);
+          };
+          pushV(p0x, p0y, t0x, t0y, -1, a0);
+          pushV(p0x, p0y, t0x, t0y,  1, a0);
+          pushV(p1x, p1y, t1x, t1y, -1, a1);
+          pushV(p0x, p0y, t0x, t0y,  1, a0);
+          pushV(p1x, p1y, t1x, t1y,  1, a1);
+          pushV(p1x, p1y, t1x, t1y, -1, a1);
+        }
+      });
+      const orbRibbonVerts = orbRibbonList.length / ORB_RIBBON_FLOATS;
+      const orbRibbonData = new Float32Array(orbRibbonList);
+
+      // 36 Tapered Needle-Sharp Radial Sunburst Energy Spikes (quads)
+      const ORB_SPIKE_FLOATS = 9; // ang, zTilt, r0, r1, u(0=base,1=tip), v(-1/+1), halfW, seed, bright
+      const orbSpikeList = [];
+      const SPIKE_COUNT = 36;
+      for (let i = 0; i < SPIKE_COUNT; i++) {
+        const ang = (i / SPIKE_COUNT) * Math.PI * 2 + randRange(-0.045, 0.045);
+        const zTilt = randRange(-0.34, 0.34);
+        const isLong = i % 3 === 0 || rand() < 0.22;
+        const r0 = randRange(0.082, 0.165);
+        const r1 = isLong ? randRange(0.355, 0.435) : randRange(0.285, 0.355);
+        const hw = isLong ? randRange(0.0046, 0.0066) : randRange(0.0030, 0.0046);
+        const seed = rand();
+        const bright = isLong ? randRange(0.95, 1.32) : randRange(0.58, 0.92);
+        const pushS = (u, v) => {
+          orbSpikeList.push(ang, zTilt, r0, r1, u, v, hw, seed, bright);
+        };
+        pushS(0, -1); pushS(0,  1); pushS(1, -1);
+        pushS(0,  1); pushS(1,  1); pushS(1, -1);
+      }
+      const orbSpikeVerts = orbSpikeList.length / ORB_SPIKE_FLOATS;
+      const orbSpikeData = new Float32Array(orbSpikeList);
+
+      // Shaders for JARVIS Golden Core Sphere
+      const JARVIS_PTS_VS = `#version 300 es
+        precision highp float;
+        in vec3 aPos;
+        in float aSize;
+        in float aAlpha;
+        in float aColorMix;
+        in float aSeed;
+        in float aLayer;
+
+        uniform float uAspect;
+        uniform float uRealTime;
+        uniform float uOrbMix;
+        uniform float uOrbScale;
+        uniform float uPointScale;
+        uniform vec2 uPointer;
+
+        out vec3 vColor;
+        out float vAlpha;
+
+        ${PROJ_HELPER}
+        ${ORB_ROT_GLSL}
+
+        void main() {
+          vec3 p = aPos;
+          if (aLayer < 0.5) {
+            float breath = 1.0 + 0.018 * sin(uRealTime * 2.2 + aSeed * 6.28318);
+            p *= breath;
+            p = orbRotY(uRealTime * 0.24) * orbRotX(0.22 + sin(uRealTime * 0.21) * 0.08) * p;
+          } else if (aLayer < 1.5) {
+            p = orbRotZ(-uRealTime * 0.42 + aSeed * 0.5) * orbRotY(uRealTime * 0.58) * p;
+          } else {
+            p = orbRotY(-uRealTime * 0.09) * orbRotX(0.14) * p;
+            p *= 1.0 + 0.03 * sin(uRealTime * 1.4 + aSeed * 12.0);
+          }
+
+          // Subtle hover parallax tilt
+          p = orbRotY(uPointer.x * 0.30) * orbRotX(-uPointer.y * 0.22) * p;
+          p *= uOrbScale;
+
+          float rLen = max(length(p), 0.001);
+          float limb = 1.0 - abs(p.z / rLen);
+          float rimBoost = aLayer < 0.5 ? (0.48 + 0.92 * limb * limb) : 1.0;
+
+          gl_Position = vec4(worldToClip(p, uAspect), 0.0, 1.0);
+          float camZ = 1.95;
+          float depthScale = clamp(camZ / (camZ - p.z), 0.78, 1.28);
+          float twinkle = 0.78 + 0.22 * sin(uRealTime * (2.5 + aSeed * 3.8) + aSeed * 35.0);
+          gl_PointSize = clamp(aSize * uPointScale * depthScale * (aLayer < 0.5 ? (0.85 + 0.28 * limb) : 1.0), 1.0, 10.5);
+
+          float depthDim = smoothstep(-0.34, 0.24, p.z) * 0.58 + 0.42;
+          vColor = evalGold(clamp(aColorMix + (aLayer < 0.5 ? limb * 0.22 : 0.0), 0.0, 1.0)) * (1.05 + 0.32 * rimBoost);
+          vAlpha = aAlpha * rimBoost * depthDim * twinkle * uOrbMix;
+        }
+      `;
+
+      const JARVIS_WEB_VS = `#version 300 es
+        precision highp float;
+        in vec3 aPos;
+        in float aBright;
+        in float aSeed;
+
+        uniform float uAspect;
+        uniform float uRealTime;
+        uniform float uOrbMix;
+        uniform float uOrbScale;
+        uniform vec2 uPointer;
+
+        out vec3 vColor;
+        out float vAlpha;
+
+        ${PROJ_HELPER}
+        ${ORB_ROT_GLSL}
+
+        void main() {
+          vec3 p = orbRotY(uRealTime * 0.16) * orbRotX(0.32 + sin(uRealTime * 0.19) * 0.10) * aPos;
+          p = orbRotY(uPointer.x * 0.30) * orbRotX(-uPointer.y * 0.22) * p;
+          p *= uOrbScale;
+
+          gl_Position = vec4(worldToClip(p, uAspect), 0.0, 1.0);
+          float depthDim = smoothstep(-0.28, 0.26, p.z) * 0.72 + 0.28;
+          float pulse = 0.82 + 0.18 * sin(uRealTime * 3.4 + aSeed * 28.0);
+          vColor = mix(vec3(0.95, 0.34, 0.01), vec3(1.00, 0.68, 0.12), depthDim);
+          vAlpha = aBright * depthDim * pulse * uOrbMix;
+        }
+      `;
+
+      const JARVIS_RIBBON_VS = `#version 300 es
+        precision highp float;
+        in vec3 aPos;
+        in vec3 aTan;
+        in float aSide;
+        in float aHalfW;
+        in float aRingId;
+        in float aAng;
+        in float aBoost;
+
+        uniform float uAspect;
+        uniform float uRealTime;
+        uniform float uOrbMix;
+        uniform float uOrbScale;
+        uniform vec2 uPointer;
+
+        out float vSide;
+        out vec3 vColor;
+        out float vAlpha;
+
+        ${PROJ_HELPER}
+        ${ORB_ROT_GLSL}
+
+        mat3 ringTransform(float id, float t) {
+          if (id < 0.5) return orbRotY(t * 0.36) * orbRotX(0.38) * orbRotZ(0.22 + t * 0.12);
+          if (id < 1.5) return orbRotZ(0.68 - t * 0.28) * orbRotX(1.05 + sin(t * 0.25) * 0.12) * orbRotY(t * 0.44);
+          if (id < 2.5) return orbRotX(-0.78 + t * 0.18) * orbRotY(-t * 0.52) * orbRotZ(0.95);
+          if (id < 3.5) return orbRotY(1.12 + t * 0.26) * orbRotZ(-0.62 - t * 0.32) * orbRotX(0.54);
+          if (id < 4.5) return orbRotZ(-1.05 + t * 0.41) * orbRotX(-0.55) * orbRotY(t * 0.38);
+          if (id < 5.5) return orbRotX(0.28 + t * 0.55) * orbRotZ(0.45) * orbRotY(-t * 0.48);
+          return orbRotY(-t * 0.72) * orbRotX(1.18) * orbRotZ(t * 0.35);
+        }
+
+        void main() {
+          mat3 m = ringTransform(aRingId, uRealTime);
+          mat3 par = orbRotY(uPointer.x * 0.30) * orbRotX(-uPointer.y * 0.22);
+          vec3 p = par * (m * aPos) * uOrbScale;
+          vec3 tVec = par * (m * aTan);
+
+          vec2 cPos = worldToClip(p, uAspect);
+          vec2 cNext = worldToClip(p + tVec * 0.02, uAspect);
+          vec2 dWorld = (cNext - cPos) * vec2(uAspect, 1.0);
+          vec2 dir = normalize(dWorld + vec2(1e-5, 0.0));
+          vec2 perp = vec2(-dir.y, dir.x);
+          // Uniform world-space ribbon width at every angle & screen aspect
+          vec2 offset = vec2(perp.x / max(uAspect, 0.35), perp.y) * aHalfW * 2.15 * uOrbScale;
+          gl_Position = vec4(cPos + offset * aSide, 0.0, 1.0);
+
+          float depthDim = smoothstep(-0.28, 0.26, p.z) * 0.68 + 0.32;
+          float wave = 0.72 + 0.34 * sin(aAng * 3.0 - uRealTime * (1.8 + aRingId * 0.28) + aRingId * 1.7);
+          float spark = pow(max(0.0, sin(aAng * 2.0 + uRealTime * (2.4 - aRingId * 0.2) + aRingId * 2.1)), 12.0);
+          vSide = aSide;
+          vColor = mix(vec3(1.00, 0.44, 0.015), vec3(1.00, 0.90, 0.48), clamp(0.28 * depthDim + spark * 0.72, 0.0, 1.0)) * (aBoost + spark * 0.85);
+          vAlpha = depthDim * wave * (0.68 + spark * 0.32) * uOrbMix;
+        }
+      `;
+
+      const JARVIS_RIBBON_FS = `#version 300 es
+        precision highp float;
+        in float vSide;
+        in vec3 vColor;
+        in float vAlpha;
+        out vec4 fragColor;
+        void main() {
+          float s2 = vSide * vSide;
+          float core = exp(-s2 * 10.5);
+          float halo = exp(-s2 * 2.4) * 0.46;
+          float a = (core + halo) * vAlpha;
+          vec3 col = vColor * (0.95 + core * 1.25);
+          fragColor = vec4(col * a, a);
+        }
+      `;
+
+      const JARVIS_SPIKE_VS = `#version 300 es
+        precision highp float;
+        in float aAng;
+        in float aZTilt;
+        in float aR0;
+        in float aR1;
+        in float aU;
+        in float aV;
+        in float aHalfW;
+        in float aSeed;
+        in float aBright;
+
+        uniform float uAspect;
+        uniform float uRealTime;
+        uniform float uOrbMix;
+        uniform float uOrbScale;
+        uniform vec2 uPointer;
+
+        out float vU;
+        out float vV;
+        out vec3 vColor;
+        out float vAlpha;
+
+        ${PROJ_HELPER}
+        ${ORB_ROT_GLSL}
+
+        void main() {
+          float pulseLen = 0.84 + 0.24 * sin(uRealTime * (2.2 + aSeed * 3.2) + aSeed * 40.0);
+          float rEnd = aR0 + (aR1 - aR0) * pulseLen;
+          float r = mix(aR0, rEnd, aU);
+          vec3 dir3 = normalize(vec3(cos(aAng), sin(aAng), aZTilt));
+          // Gentle continuous rotation of the whole sunburst field
+          vec3 rotDir = orbRotY(uPointer.x * 0.24) * orbRotX(-uPointer.y * 0.18) * orbRotZ(uRealTime * 0.085) * dir3;
+          vec3 p = rotDir * r * uOrbScale;
+
+          vec2 cPos = worldToClip(p, uAspect);
+          vec2 cNext = worldToClip(p + rotDir * 0.02, uAspect);
+          vec2 dWorld = (cNext - cPos) * vec2(uAspect, 1.0);
+          vec2 d2 = normalize(dWorld + vec2(1e-5, 0.0));
+          vec2 perp = vec2(-d2.y, d2.x);
+          // Taper from bright base to needle-sharp tip
+          float taper = mix(1.0, 0.18, aU);
+          vec2 offset = vec2(perp.x / max(uAspect, 0.35), perp.y) * aHalfW * 2.1 * taper * uOrbScale;
+          gl_Position = vec4(cPos + offset * aV, 0.0, 1.0);
+
+          float tipFade = smoothstep(1.0, 0.08, aU);
+          float baseFade = smoothstep(0.0, 0.14, aU);
+          float twinkle = 0.72 + 0.35 * sin(uRealTime * (3.6 + aSeed * 4.5) + aSeed * 52.0);
+          vU = aU;
+          vV = aV;
+          vColor = mix(vec3(1.00, 0.86, 0.36), vec3(1.00, 0.44, 0.02), aU * 0.82) * aBright * twinkle;
+          vAlpha = tipFade * baseFade * uOrbMix;
+        }
+      `;
+
+      const JARVIS_SPIKE_FS = `#version 300 es
+        precision highp float;
+        in float vU;
+        in float vV;
+        in vec3 vColor;
+        in float vAlpha;
+        out vec4 fragColor;
+        void main() {
+          float vv = vV * vV;
+          float core = exp(-vv * 9.0);
+          float halo = exp(-vv * 2.3) * 0.38;
+          float a = (core + halo) * vAlpha;
+          vec3 col = vColor * (1.05 + core * 1.15);
+          fragColor = vec4(col * a, a);
+        }
+      `;
+
+      const progBg = makeProgram(FULL_VS, BG_FS);
+      const progBust = makeProgram(BUST_VS, PARTICLE_FS);
+      const progWave = makeProgram(WAVE_VS, PARTICLE_FS);
+      const progLine = makeProgram(LINE_VS, LINE_FS);
+      const progBlur = makeProgram(FULL_VS, BLUR_FS);
+      const progComp = makeProgram(FULL_VS, COMP_FS);
+
+      const progOrbBg = makeProgram(FULL_VS, JARVIS_BG_FS);
+      const progOrbPts = makeProgram(JARVIS_PTS_VS, PARTICLE_FS);
+      const progOrbWeb = makeProgram(JARVIS_WEB_VS, LINE_FS);
+      const progOrbRib = makeProgram(JARVIS_RIBBON_VS, JARVIS_RIBBON_FS);
+      const progOrbSpk = makeProgram(JARVIS_SPIKE_VS, JARVIS_SPIKE_FS);
+
+      // VAOs for JARVIS Golden Core Sphere
+      const orbPtVao = gl.createVertexArray();
+      gl.bindVertexArray(orbPtVao);
+      const orbPtBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, orbPtBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, orbPtData, gl.STATIC_DRAW);
+      const bindOrbPt = (n, sz, off) => {
+        const l = gl.getAttribLocation(progOrbPts, n);
+        if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, ORB_PT_FLOATS * 4, off * 4); }
+      };
+      bindOrbPt('aPos', 3, 0);
+      bindOrbPt('aSize', 1, 3);
+      bindOrbPt('aAlpha', 1, 4);
+      bindOrbPt('aColorMix', 1, 5);
+      bindOrbPt('aSeed', 1, 6);
+      bindOrbPt('aLayer', 1, 7);
+
+      const orbWebVao = gl.createVertexArray();
+      gl.bindVertexArray(orbWebVao);
+      const orbWebBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, orbWebBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, orbWebData, gl.STATIC_DRAW);
+      const bindOrbWeb = (n, sz, off) => {
+        const l = gl.getAttribLocation(progOrbWeb, n);
+        if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, 5 * 4, off * 4); }
+      };
+      bindOrbWeb('aPos', 3, 0);
+      bindOrbWeb('aBright', 1, 3);
+      bindOrbWeb('aSeed', 1, 4);
+
+      const orbRibVao = gl.createVertexArray();
+      gl.bindVertexArray(orbRibVao);
+      const orbRibBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, orbRibBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, orbRibbonData, gl.STATIC_DRAW);
+      const bindOrbRib = (n, sz, off) => {
+        const l = gl.getAttribLocation(progOrbRib, n);
+        if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, ORB_RIBBON_FLOATS * 4, off * 4); }
+      };
+      bindOrbRib('aPos', 3, 0);
+      bindOrbRib('aTan', 3, 3);
+      bindOrbRib('aSide', 1, 6);
+      bindOrbRib('aHalfW', 1, 7);
+      bindOrbRib('aRingId', 1, 8);
+      bindOrbRib('aAng', 1, 9);
+      bindOrbRib('aBoost', 1, 10);
+
+      const orbSpkVao = gl.createVertexArray();
+      gl.bindVertexArray(orbSpkVao);
+      const orbSpkBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, orbSpkBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, orbSpikeData, gl.STATIC_DRAW);
+      const bindOrbSpk = (n, sz, off) => {
+        const l = gl.getAttribLocation(progOrbSpk, n);
+        if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, ORB_SPIKE_FLOATS * 4, off * 4); }
+      };
+      bindOrbSpk('aAng', 1, 0);
+      bindOrbSpk('aZTilt', 1, 1);
+      bindOrbSpk('aR0', 1, 2);
+      bindOrbSpk('aR1', 1, 3);
+      bindOrbSpk('aU', 1, 4);
+      bindOrbSpk('aV', 1, 5);
+      bindOrbSpk('aHalfW', 1, 6);
+      bindOrbSpk('aSeed', 1, 7);
+      bindOrbSpk('aBright', 1, 8);
+
+      const quadVao = gl.createVertexArray();
+      gl.bindVertexArray(quadVao);
+      const quadBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+      const bustVao = gl.createVertexArray();
+      gl.bindVertexArray(bustVao);
+      const bustBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, bustBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, bustData, gl.STATIC_DRAW);
+      const bindBust = (n, sz, off) => {
+        const l = gl.getAttribLocation(progBust, n);
+        if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, FLOATS_PER_PT * 4, off * 4); }
+      };
+      bindBust('aTarget', 3, 0);
+      bindBust('aTiming', 2, 3);
+      bindBust('aMeta',   4, 5);
+      bindBust('aExtra',  4, 9);
+      bindBust('aSwirl',  3, 13);
+
+      const waveVao = gl.createVertexArray();
+      gl.bindVertexArray(waveVao);
+      const waveBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, waveBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, waveData, gl.STATIC_DRAW);
+      const bindWave = (n, sz, off) => {
+        const l = gl.getAttribLocation(progWave, n);
+        if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, WAVE_FLOATS * 4, off * 4); }
+      };
+      bindWave('aPos',      3, 0);
+      bindWave('aColorMix', 1, 3);
+      bindWave('aAlpha',    1, 4);
+      bindWave('aSize',     1, 5);
+      bindWave('aSeed',     1, 6);
+      bindWave('aRidge',    1, 7);
+
+      const neckLineVao = gl.createVertexArray();
+      gl.bindVertexArray(neckLineVao);
+      const neckLineBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, neckLineBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, neckLineData, gl.STATIC_DRAW);
+      const bindLine = (n, sz, off) => {
+        const l = gl.getAttribLocation(progLine, n);
+        if (l >= 0) { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, sz, gl.FLOAT, false, 6 * 4, off * 4); }
+      };
+      bindLine('aPos', 2, 0); bindLine('aTiming', 2, 2); bindLine('aWarm', 1, 4); bindLine('aSeed', 1, 5);
+
+      let rtScene, rtTightA, rtTightB, rtWideA, rtWideB;
+      function createRT(w, h) {
+        const tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texImage2D(gl.TEXTURE_2D, 0, useHalfFloat ? gl.RGBA16F : gl.RGBA8, w, h, 0, gl.RGBA, useHalfFloat ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+        const fbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+        return { fbo, tex, w, h };
+      }
+      function destroyRT(rt) { if (rt) { gl.deleteTexture(rt.tex); gl.deleteFramebuffer(rt.fbo); } }
+
+      let width = 1, height = 1, dpr = 1;
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = Math.max(1, Math.floor(window.innerWidth * dpr));
+        height = Math.max(1, Math.floor(window.innerHeight * dpr));
+        canvas.width = width;
+        canvas.height = height;
+        [rtScene, rtTightA, rtTightB, rtWideA, rtWideB].forEach(destroyRT);
+        rtScene = createRT(width, height);
+        rtTightA = createRT(Math.max(1, Math.floor(width * 0.5)), Math.max(1, Math.floor(height * 0.5)));
+        rtTightB = createRT(Math.max(1, Math.floor(width * 0.5)), Math.max(1, Math.floor(height * 0.5)));
+        rtWideA = createRT(Math.max(1, Math.floor(width * 0.25)), Math.max(1, Math.floor(height * 0.25)));
+        rtWideB = createRT(Math.max(1, Math.floor(width * 0.25)), Math.max(1, Math.floor(height * 0.25)));
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      // -------------------------------------------------------------------
+      // 5. Optional Web Audio API Procedural Boot & Listening Chimes
+      // -------------------------------------------------------------------
+      let audioCtx = null;
+      let soundEnabled = false;
+      let lastTriggeredPhase = -1;
+      function ensureAudio() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return null;
+          audioCtx = new AC();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return audioCtx;
+      }
+      function playBootCue(stage) {
+        if (!soundEnabled) return;
+        const ctx = ensureAudio();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+        if (stage === 0) {
+          const osc = ctx.createOscillator(), gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(58, now);
+          osc.frequency.exponentialRampToValueAtTime(148, now + 2.4);
+          gain.gain.setValueAtTime(0.0001, now);
+          gain.gain.linearRampToValueAtTime(0.085, now + 0.35);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.8);
+          osc.connect(gain).connect(ctx.destination);
+          osc.start(now); osc.stop(now + 2.9);
+        } else if (stage === 1) {
+          [220, 330, 440].forEach((f, idx) => {
+            const osc = ctx.createOscillator(), g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(f * 0.92, now);
+            osc.frequency.exponentialRampToValueAtTime(f, now + 0.9);
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.linearRampToValueAtTime(0.024 / (idx + 1), now + 0.25);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + 1.8);
+            osc.connect(g).connect(ctx.destination);
+            osc.start(now); osc.stop(now + 1.9);
+          });
+        } else if (stage === 2) {
+          [523.25, 659.25, 987.77].forEach((f, idx) => {
+            const osc = ctx.createOscillator(), g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, now + idx * 0.06);
+            g.gain.setValueAtTime(0.0001, now + idx * 0.06);
+            g.gain.linearRampToValueAtTime(0.038, now + idx * 0.06 + 0.04);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.06 + 1.15);
+            osc.connect(g).connect(ctx.destination);
+            osc.start(now + idx * 0.06); osc.stop(now + idx * 0.06 + 1.2);
+          });
+        }
+      }
+
+      // -------------------------------------------------------------------
+      // 6. Controls, Glassy Standby <-> Active True Form & Timeline
+      // -------------------------------------------------------------------
+      let mode = 'sequence';
+      let playing = false;
+      let looping = false;
+      let simTime = 0.0;
+      let realTime = 0.0;
+      let aliveMixSmooth = 0.0;
+      let isGlass = true;
+      let glassSmooth = 1.0;
+      let manualLockActive = false;
+      let activeCmdLabel = '';
+      let activeCmdUntil = 0;
+      let workIdleTimer = null;
+      let lastTs = performance.now();
+      let pointer = [0, 0];
+      let pointerSmooth = [0, 0];
+      let idleTimer = null;
+
+      function updateGlassUI() {
+        document.body.classList.toggle('is-glass', isGlass);
+        document.body.classList.toggle('is-active', !isGlass);
+        if (btnGlass) {
+          btnGlass.classList.toggle('active', isGlass);
+          btnGlass.textContent = isGlass ? 'Glass' : 'Active';
+        }
+        if (btnPlay) {
+          btnPlay.textContent = playing ? 'Pause' : 'Play';
+        }
+      }
+
+      function pulseWakeFlash() {
+        if (!wakeFlash || reducedMotion) return;
+        wakeFlash.classList.remove('burst');
+        void wakeFlash.offsetWidth;
+        wakeFlash.classList.add('burst');
+      }
+
+      function enterGlass() {
+        clearTimeout(workIdleTimer);
+        workIdleTimer = null;
+        manualLockActive = false;
+        activeCmdLabel = '';
+        isGlass = true;
+        mode = 'sequence';
+        simTime = 0.0;
+        aliveMixSmooth = 0.0;
+        lastTriggeredPhase = -1;
+        playing = false;
+        updateModeUI();
+        updateGlassUI();
+      }
+
+      function wakeTrueForm(opts = {}) {
+        const wasGlass = isGlass;
+        const baseDuration = typeof opts.duration === 'number' ? opts.duration : 14000;
+        const duration = baseDuration > 0 ? Math.max(baseDuration, 14000) : 0;
+        const label = (opts.cmd || '').toString().trim().toUpperCase().slice(0, 16);
+
+        clearTimeout(workIdleTimer);
+        isGlass = false;
+        if (opts.manual) manualLockActive = true;
+        if (wasGlass && opts.resetMode !== false) {
+          // Automatically play the full intro (0->5s assembly -> 5->10s alive plasma waves)
+          mode = 'sequence';
+          simTime = 0.0;
+          aliveMixSmooth = 0.0;
+          lastTriggeredPhase = -1;
+          playing = !reducedMotion;
+          if (reducedMotion) simTime = FULL_SEQ_DURATION;
+        }
+        if (label) {
+          activeCmdLabel = label;
+          activeCmdUntil = performance.now() + 2600;
+        }
+        if (wasGlass) {
+          pulseWakeFlash();
+          playBootCue(2);
+        }
+        updateModeUI();
+        updateGlassUI();
+        wakeControls();
+
+        if (!manualLockActive && duration > 0) {
+          workIdleTimer = setTimeout(() => {
+            enterGlass();
+          }, duration);
+        }
+      }
+
+      function toggleGlassManual() {
+        if (isGlass) {
+          wakeTrueForm({ manual: true, duration: 0, cmd: 'TRUE FORM' });
+        } else {
+          enterGlass();
+        }
+        wakeControls();
+      }
+
+      // Theme-driven live RGB uniforms (defaults match blade cyan palette)
+      function hexToRgbVec(hex, fallback) {
+        const m = String(hex || '').trim().match(/^#([0-9a-f]{6})$/i);
+        if (!m) return fallback.slice();
+        const n = parseInt(m[1], 16);
+        return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+      }
+      const themePrimaryCur = [0.184, 0.827, 0.910];
+      const themeAccentCur  = [0.545, 0.969, 1.000];
+      const themeBrightCur  = [0.788, 0.961, 0.980];
+      let themePrimaryTgt = themePrimaryCur.slice();
+      let themeAccentTgt  = themeAccentCur.slice();
+      let themeBrightTgt  = themeBrightCur.slice();
+
+      function applyThemePalette(name) {
+        if (!window.NXHELP || !Array.isArray(NXHELP.THEMES)) return;
+        const th = NXHELP.THEMES.find((x) => x.name === name) || NXHELP.THEMES[0];
+        if (!th) return;
+        themePrimaryTgt = hexToRgbVec(th.cyan, themePrimaryTgt);
+        themeAccentTgt  = hexToRgbVec(th.accent, themeAccentTgt);
+        themeBrightTgt  = hexToRgbVec(th.bright, themeBrightTgt);
+        document.documentElement.style.setProperty('--glass-tint', th.cyan);
+        document.documentElement.style.setProperty('--glass-border', th.cyan + '3d');
+      }
+      if (window.NXHELP && NXHELP.current) applyThemePalette(NXHELP.current);
+
+      // Wire AppBus messages when embedded inside index.html
+      if (window.NX) {
+        NX.on('ai-work', (payload) => {
+          const cmd = payload && (payload.cmd || payload.label || '');
+          const duration = (payload && typeof payload.duration === 'number') ? payload.duration : 14000;
+          manualLockActive = false;
+          wakeTrueForm({ cmd, duration });
+        });
+        NX.on('speak', (payload) => {
+          if (payload === false || payload === 0) {
+            enterGlass();
+          } else {
+            const duration = typeof payload === 'number' ? Math.max(payload, 14000) : 14000;
+            manualLockActive = false;
+            wakeTrueForm({ cmd: 'SPEECH', duration });
+          }
+        });
+        NX.on('ai-idle', () => {
+          enterGlass();
+        });
+        NX.on('theme', (payload) => {
+          if (payload && payload.name) applyThemePalette(payload.name);
+        });
+        NX.ready();
+      }
+
+      function wakeControls() {
+        controlsEl.classList.remove('idle');
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => { if (playing) controlsEl.classList.add('idle'); }, 2800);
+      }
+      window.addEventListener('pointermove', (e) => {
+        pointer[0] = (e.clientX / window.innerWidth) * 2 - 1;
+        pointer[1] = -((e.clientY / window.innerHeight) * 2 - 1);
+        wakeControls();
+      });
+      window.addEventListener('pointerleave', () => { pointer[0] = 0; pointer[1] = 0; });
+      window.addEventListener('pointerdown', wakeControls);
+
+      function updateModeUI() {
+        modeButtons.forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+        scrubber.max = mode === 'sequence' ? String(FULL_SEQ_DURATION) : String(ASSEMBLY_DURATION);
+      }
+      function setMode(nextMode) {
+        mode = nextMode;
+        if (mode === 'alive') { simTime = ASSEMBLY_DURATION; aliveMixSmooth = 1.0; }
+        else { simTime = 0.0; lastTriggeredPhase = -1; if (mode === 'intro') aliveMixSmooth = 0.0; }
+        playing = true; btnPlay.textContent = 'Pause';
+        wakeTrueForm({ manual: true, duration: 0, resetMode: false });
+        updateModeUI(); wakeControls();
+      }
+      function replay() {
+        if (mode === 'alive') mode = 'intro';
+        simTime = 0.0; aliveMixSmooth = 0.0; lastTriggeredPhase = -1;
+        playing = true; btnPlay.textContent = 'Pause';
+        wakeTrueForm({ manual: true, duration: 0, resetMode: false });
+        updateModeUI(); wakeControls();
+      }
+
+      if (btnGlass) btnGlass.addEventListener('click', toggleGlassManual);
+      // Mouse click on canvas intentionally does nothing — wakes only via commands/tasks
+
+      btnPlay.addEventListener('click', () => {
+        if (isGlass) wakeTrueForm({ manual: true, duration: 0, resetMode: false });
+        if (mode !== 'alive' && !playing && simTime >= (mode === 'sequence' ? FULL_SEQ_DURATION : ASSEMBLY_DURATION) - 0.02) {
+          replay(); return;
+        }
+        playing = !playing; btnPlay.textContent = playing ? 'Pause' : 'Play'; wakeControls();
+      });
+      btnReplay.addEventListener('click', replay);
+      btnLoop.addEventListener('click', () => { looping = !looping; btnLoop.classList.toggle('active', looping); wakeControls(); });
+      btnSound.addEventListener('click', () => { soundEnabled = !soundEnabled; btnSound.classList.toggle('active', soundEnabled); if (soundEnabled) ensureAudio(); wakeControls(); });
+      modeButtons.forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+      scrubber.addEventListener('input', () => {
+        simTime = parseFloat(scrubber.value);
+        if (mode === 'alive' && simTime < ASSEMBLY_DURATION) { mode = 'intro'; updateModeUI(); }
+        if (isGlass) wakeTrueForm({ manual: true, duration: 0, resetMode: false });
+        playing = false; btnPlay.textContent = 'Play'; wakeControls();
+      });
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space') { e.preventDefault(); btnPlay.click(); }
+        else if (e.key === 'g' || e.key === 'G') toggleGlassManual();
+        else if (e.key === 'r' || e.key === 'R') replay();
+        else if (e.key === 'l' || e.key === 'L') btnLoop.click();
+        else if (e.key === 'm' || e.key === 'M') btnSound.click();
+        else if (e.key === '1') setMode('intro');
+        else if (e.key === '2') setMode('alive');
+        else if (e.key === '3') setMode('sequence');
+      });
+
+      window.__HUMANOID__ = {
+        triggerWork(cmd, duration = 9000) { wakeTrueForm({ cmd, duration }); },
+        enterGlass() { enterGlass(); },
+        setGlass(on) { if (on) enterGlass(); else wakeTrueForm({ manual: true, duration: 0 }); },
+        setState(opts) {
+          if (opts.mode) { mode = opts.mode; updateModeUI(); }
+          if (typeof opts.t === 'number') simTime = opts.t;
+          if (typeof opts.realTime === 'number') realTime = opts.realTime;
+          if (typeof opts.aliveMix === 'number') aliveMixSmooth = opts.aliveMix;
+          if (typeof opts.glass === 'boolean') { isGlass = opts.glass; glassSmooth = opts.glass ? 1.0 : 0.0; updateGlassUI(); }
+          if (typeof opts.playing === 'boolean') { playing = opts.playing; btnPlay.textContent = playing ? 'Pause' : 'Play'; }
+          if (Array.isArray(opts.pointer)) { pointer = opts.pointer.slice(); pointerSmooth = opts.pointer.slice(); }
+          if (opts.hideControls) controlsEl.style.display = 'none';
+          renderFrame();
+        },
+        getInfo() {
+          return { bustParticleCount, waveCount, neckLineVerts, width, height, simTime, mode, aliveMixSmooth, isGlass, glassSmooth };
+        }
+      };
+
+      // -------------------------------------------------------------------
+      // 7. Render Frame
+      // -------------------------------------------------------------------
+      function renderPassBlur(srcTex, dstRT, dirX, dirY, threshold) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dstRT.fbo);
+        gl.viewport(0, 0, dstRT.w, dstRT.h);
+        gl.useProgram(progBlur);
+        gl.bindVertexArray(quadVao);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, srcTex);
+        gl.uniform1i(gl.getUniformLocation(progBlur, 'uTex'), 0);
+        gl.uniform2f(gl.getUniformLocation(progBlur, 'uDir'), dirX / dstRT.w, dirY / dstRT.h);
+        gl.uniform1f(gl.getUniformLocation(progBlur, 'uThreshold'), threshold);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+
+      function renderFrame() {
+        const aspect = width / height;
+        const viewShrink = Math.min(1.0, aspect / 0.96);
+        const pointScale = clamp(height / 720, 0.72, 2.0) * (aspect < 0.96 ? 0.85 : 1.05) * (aspect < 0.6 ? viewShrink * 1.1 : 1.0);
+
+        const tAssembly = mode === 'alive' ? ASSEMBLY_DURATION : clamp(simTime, 0, ASSEMBLY_DURATION);
+        let targetAlive = 0.0;
+        if (!isGlass) {
+          if (mode === 'alive') targetAlive = 1.0;
+          else if (mode === 'sequence') targetAlive = smoothstep(5.0, 6.2, simTime);
+        }
+        const targetGlass = isGlass ? 1.0 : 0.0;
+        glassSmooth = reducedMotion ? targetGlass : lerp(glassSmooth, targetGlass, isGlass ? 0.055 : 0.11);
+        if (Math.abs(glassSmooth - targetGlass) < 0.002) glassSmooth = targetGlass;
+
+        if (playing || isGlass) aliveMixSmooth = lerp(aliveMixSmooth, targetAlive, isGlass ? 0.06 : 0.08);
+        else if (mode === 'sequence') aliveMixSmooth = targetAlive;
+
+        const pct = Math.min(100, Math.round(smoothstep(0.0, 4.92, tAssembly) * 100));
+        if (isGlass) {
+          statusText.textContent = 'STANDBY · GLASS';
+          statusReadout.classList.remove('listening');
+        } else if (activeCmdLabel && performance.now() < activeCmdUntil) {
+          statusText.textContent = `ACTIVE · ${activeCmdLabel}`;
+          statusReadout.classList.add('listening');
+        } else if (tAssembly >= 4.95 || mode === 'alive') {
+          statusText.textContent = 'STATUS: LISTENING';
+          statusReadout.classList.add('listening');
+        } else {
+          statusText.textContent = `ASSEMBLING... ${pct}%`;
+          statusReadout.classList.remove('listening');
+        }
+
+        const maxDur = mode === 'sequence' ? FULL_SEQ_DURATION : ASSEMBLY_DURATION;
+        scrubber.value = clamp(simTime, 0, maxDur).toFixed(2);
+        scrubber.style.setProperty('--pct', `${(clamp(simTime, 0, maxDur) / maxDur) * 100}%`);
+        timecode.textContent = `${clamp(simTime, 0, maxDur).toFixed(2)} / ${maxDur.toFixed(2)}s`;
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, rtScene.fbo);
+        gl.viewport(0, 0, width, height);
+        gl.clearColor(0.0, 0.0, 0.0, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+
+        const humanMix = 1.0 - glassSmooth;
+        const orbMix = glassSmooth;
+
+        // ----- A. Humanoid Full Form (shown when task/command/speech wakes AI) -----
+        if (humanMix > 0.005) {
+          gl.disable(gl.BLEND);
+          gl.useProgram(progBg);
+          gl.bindVertexArray(quadVao);
+          gl.uniform1f(gl.getUniformLocation(progBg, 'uAspect'), aspect);
+          gl.uniform1f(gl.getUniformLocation(progBg, 'uTime'), tAssembly);
+          gl.uniform1f(gl.getUniformLocation(progBg, 'uRealTime'), realTime);
+          gl.uniform1f(gl.getUniformLocation(progBg, 'uAliveMix'), aliveMixSmooth);
+          gl.uniform2f(gl.getUniformLocation(progBg, 'uPointer'), pointerSmooth[0], pointerSmooth[1]);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.ONE, gl.ONE);
+
+          if (aliveMixSmooth > 0.005) {
+            gl.useProgram(progWave);
+            gl.bindVertexArray(waveVao);
+            gl.uniform1f(gl.getUniformLocation(progWave, 'uAspect'), aspect);
+            gl.uniform1f(gl.getUniformLocation(progWave, 'uRealTime'), realTime);
+            gl.uniform1f(gl.getUniformLocation(progWave, 'uAliveMix'), aliveMixSmooth * humanMix);
+            gl.uniform1f(gl.getUniformLocation(progWave, 'uPointScale'), pointScale);
+            gl.uniform2f(gl.getUniformLocation(progWave, 'uPointer'), pointerSmooth[0], pointerSmooth[1]);
+            gl.drawArrays(gl.POINTS, 0, waveCount);
+          }
+
+          gl.useProgram(progLine);
+          gl.bindVertexArray(neckLineVao);
+          gl.uniform1f(gl.getUniformLocation(progLine, 'uAspect'), aspect);
+          gl.uniform1f(gl.getUniformLocation(progLine, 'uTime'), tAssembly);
+          gl.uniform1f(gl.getUniformLocation(progLine, 'uRealTime'), realTime);
+          gl.uniform1f(gl.getUniformLocation(progLine, 'uVisibility'), 0.90 * humanMix);
+          gl.uniform2f(gl.getUniformLocation(progLine, 'uPointer'), pointerSmooth[0], pointerSmooth[1]);
+          gl.uniform1f(gl.getUniformLocation(progLine, 'uParallax'), 0.014);
+          gl.drawArrays(gl.LINES, 0, neckLineVerts);
+
+          gl.useProgram(progBust);
+          gl.bindVertexArray(bustVao);
+          gl.uniform1f(gl.getUniformLocation(progBust, 'uAspect'), aspect);
+          gl.uniform1f(gl.getUniformLocation(progBust, 'uTime'), tAssembly);
+          gl.uniform1f(gl.getUniformLocation(progBust, 'uRealTime'), realTime);
+          gl.uniform1f(gl.getUniformLocation(progBust, 'uAliveMix'), aliveMixSmooth);
+          gl.uniform1f(gl.getUniformLocation(progBust, 'uHumanMix'), humanMix);
+          gl.uniform1f(gl.getUniformLocation(progBust, 'uPointScale'), pointScale);
+          gl.uniform2f(gl.getUniformLocation(progBust, 'uPointer'), pointerSmooth[0], pointerSmooth[1]);
+          gl.drawArrays(gl.POINTS, 0, bustParticleCount);
+        }
+
+        // ----- B. Normal Standby: Blazing JARVIS Golden Core Sphere -----
+        if (orbMix > 0.005) {
+          const orbScale = 1.0 + (1.0 - orbMix) * 0.42;
+
+          if (humanMix <= 0.005) {
+            gl.disable(gl.BLEND);
+          } else {
+            gl.enable(gl.BLEND);
+            gl.blendFunc(gl.ONE, gl.ONE);
+          }
+
+          gl.useProgram(progOrbBg);
+          gl.bindVertexArray(quadVao);
+          gl.uniform1f(gl.getUniformLocation(progOrbBg, 'uAspect'), aspect);
+          gl.uniform1f(gl.getUniformLocation(progOrbBg, 'uRealTime'), realTime);
+          gl.uniform1f(gl.getUniformLocation(progOrbBg, 'uOrbMix'), orbMix);
+          gl.uniform1f(gl.getUniformLocation(progOrbBg, 'uOrbScale'), orbScale);
+          gl.uniform2f(gl.getUniformLocation(progOrbBg, 'uPointer'), pointerSmooth[0], pointerSmooth[1]);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.ONE, gl.ONE);
+
+          // Geodesic wireframe web
+          gl.useProgram(progOrbWeb);
+          gl.bindVertexArray(orbWebVao);
+          gl.uniform1f(gl.getUniformLocation(progOrbWeb, 'uAspect'), aspect);
+          gl.uniform1f(gl.getUniformLocation(progOrbWeb, 'uRealTime'), realTime);
+          gl.uniform1f(gl.getUniformLocation(progOrbWeb, 'uOrbMix'), orbMix);
+          gl.uniform1f(gl.getUniformLocation(progOrbWeb, 'uOrbScale'), orbScale);
+          gl.uniform2f(gl.getUniformLocation(progOrbWeb, 'uPointer'), pointerSmooth[0], pointerSmooth[1]);
+          gl.drawArrays(gl.LINES, 0, orbWebVerts);
+
+          // Thick glowing 3D orbital gyroscope ribbons
+          gl.useProgram(progOrbRib);
+          gl.bindVertexArray(orbRibVao);
+          gl.uniform1f(gl.getUniformLocation(progOrbRib, 'uAspect'), aspect);
+          gl.uniform1f(gl.getUniformLocation(progOrbRib, 'uRealTime'), realTime);
+          gl.uniform1f(gl.getUniformLocation(progOrbRib, 'uOrbMix'), orbMix);
+          gl.uniform1f(gl.getUniformLocation(progOrbRib, 'uOrbScale'), orbScale);
+          gl.uniform2f(gl.getUniformLocation(progOrbRib, 'uPointer'), pointerSmooth[0], pointerSmooth[1]);
+          gl.drawArrays(gl.TRIANGLES, 0, orbRibbonVerts);
+
+          // Tapered needle-sharp sunburst energy spikes
+          gl.useProgram(progOrbSpk);
+          gl.bindVertexArray(orbSpkVao);
+          gl.uniform1f(gl.getUniformLocation(progOrbSpk, 'uAspect'), aspect);
+          gl.uniform1f(gl.getUniformLocation(progOrbSpk, 'uRealTime'), realTime);
+          gl.uniform1f(gl.getUniformLocation(progOrbSpk, 'uOrbMix'), orbMix);
+          gl.uniform1f(gl.getUniformLocation(progOrbSpk, 'uOrbScale'), orbScale);
+          gl.uniform2f(gl.getUniformLocation(progOrbSpk, 'uPointer'), pointerSmooth[0], pointerSmooth[1]);
+          gl.drawArrays(gl.TRIANGLES, 0, orbSpikeVerts);
+
+          // Dense Fibonacci golden sphere shell + inner plasma + outer embers
+          gl.useProgram(progOrbPts);
+          gl.bindVertexArray(orbPtVao);
+          gl.uniform1f(gl.getUniformLocation(progOrbPts, 'uAspect'), aspect);
+          gl.uniform1f(gl.getUniformLocation(progOrbPts, 'uRealTime'), realTime);
+          gl.uniform1f(gl.getUniformLocation(progOrbPts, 'uOrbMix'), orbMix);
+          gl.uniform1f(gl.getUniformLocation(progOrbPts, 'uOrbScale'), orbScale);
+          gl.uniform1f(gl.getUniformLocation(progOrbPts, 'uPointScale'), pointScale);
+          gl.uniform2f(gl.getUniformLocation(progOrbPts, 'uPointer'), pointerSmooth[0], pointerSmooth[1]);
+          gl.drawArrays(gl.POINTS, 0, orbPtCount);
+        }
+
+        gl.disable(gl.BLEND);
+        renderPassBlur(rtScene.tex, rtTightA, 1.35, 0.0, 0.22);
+        renderPassBlur(rtTightA.tex, rtTightB, 0.0, 1.35, 0.0);
+        renderPassBlur(rtTightB.tex, rtWideA, 2.35, 0.0, 0.0);
+        renderPassBlur(rtWideA.tex, rtWideB, 0.0, 2.35, 0.0);
+        renderPassBlur(rtWideB.tex, rtWideA, 3.1, 0.0, 0.0);
+        renderPassBlur(rtWideA.tex, rtWideB, 0.0, 3.1, 0.0);
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, width, height);
+        gl.useProgram(progComp);
+        gl.bindVertexArray(quadVao);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, rtScene.tex);
+        gl.uniform1i(gl.getUniformLocation(progComp, 'uScene'), 0);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, rtTightB.tex);
+        gl.uniform1i(gl.getUniformLocation(progComp, 'uBloomTight'), 1);
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, rtWideB.tex);
+        gl.uniform1i(gl.getUniformLocation(progComp, 'uBloomWide'), 2);
+        // Smoothly morph AI palette toward active LUCAS theme
+        for (let i = 0; i < 3; i++) {
+          themePrimaryCur[i] = lerp(themePrimaryCur[i], themePrimaryTgt[i], 0.08);
+          themeAccentCur[i]  = lerp(themeAccentCur[i],  themeAccentTgt[i],  0.08);
+          themeBrightCur[i]  = lerp(themeBrightCur[i],  themeBrightTgt[i],  0.08);
+        }
+
+        gl.uniform1f(gl.getUniformLocation(progComp, 'uGlass'), glassSmooth);
+        gl.uniform3f(gl.getUniformLocation(progComp, 'uThemePrimary'), themePrimaryCur[0], themePrimaryCur[1], themePrimaryCur[2]);
+        gl.uniform3f(gl.getUniformLocation(progComp, 'uThemeAccent'),  themeAccentCur[0],  themeAccentCur[1],  themeAccentCur[2]);
+        gl.uniform3f(gl.getUniformLocation(progComp, 'uThemeBright'),  themeBrightCur[0],  themeBrightCur[1],  themeBrightCur[2]);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+
+      function tick(ts) {
+        // Performance: pause WebGL2 draw loop while tab is hidden (zero idle GPU burn)
+        if (document.hidden) {
+          lastTs = ts;
+          requestAnimationFrame(tick);
+          return;
+        }
+        const dt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
+        lastTs = ts;
+        if (!reducedMotion) realTime += dt;
+        pointerSmooth[0] = lerp(pointerSmooth[0], pointer[0], 0.08);
+        pointerSmooth[1] = lerp(pointerSmooth[1], pointer[1], 0.08);
+
+        if (playing) {
+          const maxDur = mode === 'sequence' ? FULL_SEQ_DURATION : ASSEMBLY_DURATION;
+          if (mode !== 'alive') {
+            simTime += dt;
+            if (simTime >= 0.02 && lastTriggeredPhase < 0) { lastTriggeredPhase = 0; playBootCue(0); }
+            if (simTime >= 2.08 && lastTriggeredPhase < 1) { lastTriggeredPhase = 1; playBootCue(1); }
+            if (simTime >= 4.95 && lastTriggeredPhase < 2) { lastTriggeredPhase = 2; playBootCue(2); }
+            if (simTime >= maxDur) {
+              if (looping) {
+                simTime = 0.0;
+                if (mode === 'intro') aliveMixSmooth = 0.0;
+                lastTriggeredPhase = -1;
+              } else {
+                simTime = maxDur;
+              }
+            }
+          }
+        }
+        renderFrame();
+        requestAnimationFrame(tick);
+      }
+
+      updateModeUI();
+      updateGlassUI();
+      wakeControls();
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+
+    <title>INPUT MATRIX — LUCAS</title>
+
+    <link rel="stylesheet" href="../assets/css/main.css">
+
+    <style>
+        html,
+        body {
+            height: auto;
+            overflow: visible;
+        }
+
+        body {
+            display: block;
+        }
+
+        .keyboard-panel {
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-start;
+            min-height: 0;
+            height: 100%;
+            padding: 6px 12px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .kb-sweep {
+            position: absolute;
+            left: 6%;
+            right: 6%;
+            top: 6%;
+            height: 1px;
+            pointer-events: none;
+            background: linear-gradient(90deg,
+                transparent,
+                color-mix(in srgb, var(--cyan) 65%, transparent),
+                transparent);
+            box-shadow: 0 0 12px color-mix(in srgb, var(--cyan) 40%, transparent);
+            opacity: .8;
+            animation: kbsweep 8s linear infinite;
+        }
+
+        @keyframes kbsweep {
+            0% { top: 4%; opacity: 0; }
+            12% { opacity: .8; }
+            82% { opacity: .8; }
+            100% { top: 94%; opacity: 0; }
+        }
+
+        .keyboard-meta {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 6px;
+            font-size: 9px;
+            letter-spacing: 2px;
+            color: var(--dim);
+            flex: 0 0 auto;
+        }
+
+        .keyboard {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            width: 100%;
+            max-width: 1120px;
+            flex: 0 1 auto;
+        }
+
+        .key-row {
+            display: flex;
+            gap: 3px;
+        }
+
+        .key {
+            min-width: 0;
+            flex: 1;
+            height: 28px;
+            padding: 0 2px;
+            font-size: 9.5px;
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            position: relative;
+            background: var(--panel2);
+            border-color: color-mix(in srgb, var(--line) 82%, var(--cyan));
+            transition:
+                background .1s,
+                border-color .1s,
+                color .25s,
+                box-shadow .2s;
+        }
+
+        .key::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: radial-gradient(circle,
+                var(--bright) 0 2px,
+                transparent 62%);
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .key.pressed {
+            color: var(--bg);
+            background: var(--cyan);
+            border-color: var(--bright);
+            box-shadow: 0 0 15px color-mix(in srgb, var(--cyan) 30%, transparent);
+            animation: keypress .16s ease;
+        }
+
+        .key.pressed::after {
+            animation: keyrip .16s ease-out;
+        }
+
+        @keyframes keypress {
+            0% { transform: translateY(0) scale(1); }
+            40% { transform: translateY(-1px) scale(.92); }
+            100% { transform: translateY(0) scale(1); }
+        }
+
+        @keyframes keyrip {
+            from {
+                opacity: .5;
+                transform: scale(.6);
+            }
+            to {
+                opacity: 0;
+                transform: scale(1.9);
+            }
+        }
+
+        .key.wide {
+            flex: 1.8;
+        }
+
+        .key.space {
+            flex: 7;
+        }
+
+        .key.pressed {
+            color: var(--bg);
+            background: var(--cyan);
+            border-color: var(--bright);
+            box-shadow: 0 0 15px color-mix(in srgb, var(--cyan) 30%, transparent);
+        }
+    </style>
+</head>
+
+<body data-panel="keyboard">
+
+    <section class="panel keyboard-panel">
+
+        <div class="kb-sweep" aria-hidden="true"></div>
+
+        <div class="keyboard-meta">
+
+            <span>
+                INPUT MATRIX / US-QWERTY
+            </span>
+
+            <span>
+                PHYSICAL + VIRTUAL INPUT
+            </span>
+
+        </div>
+
+        <div class="keyboard" id="keyboard"></div>
+
+    </section>
+
+
+    <script src="../assets/js/theme.js"></script>
+    <script src="../assets/js/bus.js"></script>
+    <script src="../assets/js/keyboard.js"></script>
+
+</body>
+
+</html>
