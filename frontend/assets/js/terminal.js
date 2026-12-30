@@ -15,6 +15,14 @@
     const output = $("output");
     const terminalView = $("terminalView");
     const promptLabel = $("promptLabel");
+    const chatModeBtn = $("chatModeBtn");
+    const CHAT_KEY = "nexus3.terminalChatMode";
+
+    let chatMode = true;
+    try {
+        const saved = localStorage.getItem(CHAT_KEY);
+        if (saved === "cmd") chatMode = false;
+    } catch { }
 
     const reducedMotion =
         matchMedia("(prefers-reduced-motion: reduce)");
@@ -47,7 +55,27 @@ const HOST = "user";
     }
 
     function promptText() {
-        return `${USER}@${HOST}:${tab().cwd}$`;
+        return chatMode ? `LUCAS-CHAT:${tab().cwd}>` : `${USER}@${HOST}:${tab().cwd}$`;
+    }
+
+    function syncChatModeUI() {
+        if (chatModeBtn) {
+            chatModeBtn.classList.toggle("on", chatMode);
+            chatModeBtn.setAttribute("aria-pressed", String(chatMode));
+            chatModeBtn.textContent = chatMode ? "CHAT ON" : "CMD ONLY";
+        }
+        if (promptLabel) promptLabel.textContent = promptText();
+        if (input) {
+            input.placeholder = chatMode
+                ? "Chat with LUCAS AI or type a command (hii, help, kolkata dekhao)..."
+                : "Type command (help, manual, ls, gev, chat on)...";
+        }
+    }
+
+    function setChatMode(on) {
+        chatMode = Boolean(on);
+        try { localStorage.setItem(CHAT_KEY, chatMode ? "chat" : "cmd"); } catch { }
+        syncChatModeUI();
     }
 
     function render() {
@@ -120,22 +148,18 @@ earth = natural-earth
 telemetry = simulated`,
 
         "readme.md":
-            `LUCAS INTERFACE v3.0.0
+            `LUCAS UNIFIED INTERFACE v4.1.0
 
-An eDEX-UI-inspired browser interface.
+Single-server AI Command Center with
+integrated 3D Earth & 41 live OSINT APIs.
 
 Features:
-- 5 parallel terminal sessions
-- Real geographic globe (D3 orthographic)
-- Virtual filesystem explorer
-- 10 interface themes
-- Animated telemetry + process list
+- Natural AI chat + voice (any language, male voice)
+- 5 parallel terminal sessions (CHAT ON / CMD ONLY)
+- Integrated 3D Earth (39 live layers, 6 shaders)
+- 10 interface themes + GPU auto-acceleration
 
-Developer: ANIKETH DEY
-
-No shell commands,
-filesystem access,
-or real network probes.`
+Developer: ANIKETH DEY`
     };
 
     function lsOf(cwd) {
@@ -189,7 +213,7 @@ or real network probes.`
         if (!value) return;
 
         if (t.id === activeTab) {
-            print("Lucas-AI@user:~$ " + value, "command");
+            print(chatMode ? `YOU > ${value}` : `${USER}@${HOST}:$ ${value}`, chatMode ? "chat-user" : "command");
         }
 
         t.hist.push(value);
@@ -435,6 +459,22 @@ gev fly <city|lat lon> | gev mark <lat> <lon>`, "muted", t);
                 }
                 break;
 
+            case "chat":
+                {
+                    const sub = (arg || "").toLowerCase();
+                    if (sub === "off" || sub === "cmd" || sub === "stop") {
+                        setChatMode(false);
+                        print("[ OK ] Terminal switched to CMD ONLY mode. Type 'chat on' to re-enable AI chat.", "muted", t);
+                    } else if (sub === "on" || sub === "start") {
+                        setChatMode(true);
+                        print("[ OK ] AI CHAT mode enabled. Type anything to talk with LUCAS!", "success", t);
+                    } else {
+                        setChatMode(!chatMode);
+                        print(chatMode ? "[ OK ] AI CHAT mode ON." : "[ OK ] CMD ONLY mode ON.", "success", t);
+                    }
+                }
+                break;
+
             case "status":
                 NX.emit("ai-status");
                 break;
@@ -490,25 +530,22 @@ cores     ${navigator.hardwareConcurrency || "N/A"}`, "success", t);
                 break;
 
             case "about":
-                print(`LUCAS v3.0.0
+                print(`LUCAS UNIFIED v4.1.0
 
-Advanced AI terminal interface.
-eDEX-UI inspired, modular build.
+Advanced AI terminal interface + 3D Earth.
+41 live OSINT APIs · 39 live layers.
+Natural multilingual AI chat (male voice).
+GPU auto-acceleration + hardened server.
 
-Developer: ANIKETH DEY
-
-HTML + CSS + JavaScript
-D3 geographic projection (Natural Earth)
-Virtual filesystem explorer
-10 themes / 5 sessions / audio FX`, "success", t);
+Developer: ANIKETH DEY`, "success", t);
                 break;
 
             default:
-                if (value.includes(" ")) {
-                    print("[ .. ] Forwarding to LUCAS AI...", "muted", t);
+                if (chatMode) {
+                    print("[ .. ] LUCAS AI thinking...", "muted", t);
                     NX.emit("ai-ask", { text: value });
                 } else {
-                    print(`Command not found: ${cmd}. Type help or manual.`, "warning", t);
+                    print(`Command not found: ${cmd}. Type help, manual, or chat on.`, "warning", t);
                 }
         }
 
@@ -545,6 +582,23 @@ Virtual filesystem explorer
             setTimeout(() => bootTab(t), 480);
         }
     }
+
+    if (chatModeBtn) {
+        chatModeBtn.addEventListener("click", () => {
+            setChatMode(!chatMode);
+            print(chatMode ? "[ OK ] AI CHAT mode ON — type anything to talk with LUCAS." : "[ OK ] CMD ONLY mode ON.", "muted");
+            input.focus({ preventScroll: true });
+        });
+    }
+
+    if (terminalView) {
+        terminalView.addEventListener("click", () => {
+            const sel = window.getSelection ? String(window.getSelection()) : "";
+            if (!sel) input.focus({ preventScroll: true });
+        });
+    }
+
+    syncChatModeUI();
 
     document.querySelectorAll("#shellTabs .tab").forEach((el) => {
         el.addEventListener("click", () => {
@@ -687,7 +741,8 @@ Virtual filesystem explorer
     NX.on("ai-reply", (payload) => {
         if (!payload || !payload.reply) return;
         const suffix = payload.actionCount ? ` (${payload.actionCount} action executed)` : "";
-        print(payload.reply + suffix, payload.ok === false ? "warning" : "success");
+        const prefix = payload.ok === false ? "" : "LUCAS > ";
+        print(prefix + payload.reply + suffix, payload.ok === false ? "warning" : "chat-ai");
     });
 
     NX.on("theme", (payload) => {
