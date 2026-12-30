@@ -28,6 +28,38 @@
             flex: 0 0 auto;
         }
 
+        .term-tools {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex: 0 0 auto;
+            white-space: nowrap;
+        }
+
+        .chat-mode-btn {
+            background: transparent;
+            border: 1px solid var(--line);
+            color: var(--dim);
+            font-family: inherit;
+            font-size: 9px;
+            letter-spacing: .08em;
+            padding: 3px 8px;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: border-color .16s ease, color .16s ease, background .16s ease;
+        }
+
+        .chat-mode-btn:hover {
+            border-color: var(--cyan);
+            color: var(--bright);
+        }
+
+        .chat-mode-btn.on {
+            border-color: var(--cyan);
+            color: var(--cyan);
+            background: color-mix(in srgb, var(--cyan) 12%, transparent);
+        }
+
         .tabs {
             display: flex;
             align-self: stretch;
@@ -103,6 +135,18 @@
             margin-top: 15px;
         }
 
+        .log-line.chat-ai {
+            color: var(--accent);
+            border-left: 2px solid var(--cyan);
+            padding-left: 10px;
+            margin: 6px 0 10px;
+        }
+
+        .log-line.chat-user {
+            color: var(--bright);
+            margin-top: 14px;
+        }
+
         .prompt-wrap {
             display: flex;
             align-items: center;
@@ -142,7 +186,10 @@
                 <span class="tab" data-tab="4">05 — READY</span>
             </div>
 
-            <small>UTF-8</small>
+            <div class="term-tools">
+                <button type="button" class="chat-mode-btn on" id="chatModeBtn" aria-pressed="true" title="Toggle AI Chat mode (auto-replies to normal messages &amp; runs commands)">CHAT ON</button>
+                <small>UTF-8</small>
+            </div>
 
         </div>
 
