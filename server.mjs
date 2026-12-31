@@ -580,7 +580,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     reqPath = pathname;
-    if (pathname === '/api/health' && reqUrl.searchParams.has('ka')) skipLog = true;
+    if (pathname === '/api/health') skipLog = true;
 
     // Reject dotfiles anywhere globally (e.g. /.env, /.git, /earth/.env)
     if (pathname.split('/').some((seg) => seg.startsWith('.') && seg !== '')) {
