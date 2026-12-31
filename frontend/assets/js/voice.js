@@ -36,6 +36,7 @@
     let resumeTimer = null;
     let restartTimer = null;
     let speakWatchdog = null;
+    let startFallback = null;
     let cachedVoices = [];
     let toneCtx = null;
 
@@ -318,56 +319,96 @@
         setSpeaker(!isSpeakerOn());
     }
 
-    function safeStartRecognition() {
-        if (!recognition || recRunning || (!micActive && !convMode) || micError || speaking || pausedForSpeech) return;
+    function safeStartRecognition(recreate) {
+        if ((!micActive && !convMode) || micError || speaking || pausedForSpeech) return;
+        if (recRunning && !recreate) return;
+        if (!SpeechRec) return;
+
+        if (recreate || !recognition) {
+            if (recognition) {
+                try {
+                    recognition.onstart = null;
+                    recognition.onresult = null;
+                    recognition.onerror = null;
+                    recognition.onend = null;
+                    recognition.abort();
+                } catch { }
+            }
+            recRunning = false;
+            recognition = createRecognition();
+        }
+        if (!recognition) return;
+
         try {
             recognition.lang = resolveRecLang();
             recognition.start();
-        } catch { }
+        } catch (err) {
+            // InvalidStateError usually means Chrome hasn't finished stopping the old session yet
+            recRunning = false;
+            clearTimeout(restartTimer);
+            restartTimer = setTimeout(() => {
+                if ((micActive || convMode) && !micError && !speaking && !pausedForSpeech) {
+                    safeStartRecognition(true);
+                }
+            }, 350);
+        }
     }
 
     function pauseMicForSpeech() {
-        if ((!micActive && !convMode) || !recognition) return;
+        if (!micActive && !convMode) return;
         pausedForSpeech = true;
         clearTimeout(resumeTimer);
         clearTimeout(restartTimer);
-        try { recognition.stop(); } catch { }
+        if (recognition) {
+            try { recognition.abort(); } catch { }
+        }
+        recRunning = false;
     }
 
     function resumeMicAfterSpeech() {
         clearTimeout(resumeTimer);
         clearTimeout(restartTimer);
-        if (!pausedForSpeech && !(micActive || convMode)) return;
+        if (!micActive && !convMode) return;
         resumeTimer = setTimeout(() => {
             pausedForSpeech = false;
             if ((micActive || convMode) && !micError && !speaking) {
-                safeStartRecognition();
-                setStatus(convMode ? "CONV · LISTENING..." : "LISTENING...", "live", 0);
+                safeStartRecognition(true);
+                setStatus(convMode ? "CONV · SPEAK NOW" : "LISTENING...", "live", 0);
             }
-        }, 320);
+        }, 280);
     }
 
     function finishSpeechState() {
         clearTimeout(speakWatchdog);
-        if (!speaking) return;
+        clearTimeout(startFallback);
+        const wasSpeaking = speaking;
         speaking = false;
-        if (window.NX) NX.emit("speak-state", { speaking: false }, "brain");
-        resumeMicAfterSpeech();
-        if (convMode) setStatus("CONV · LISTENING...", "live", 0);
-        else if (micActive && !micError) setStatus("LISTENING...", "live", 0);
-        else setStatus("", "", 0);
+        if (wasSpeaking && window.NX) NX.emit("speak-state", { speaking: false }, "brain");
+        if (micActive || convMode) {
+            resumeMicAfterSpeech();
+            setStatus(convMode ? "CONV · SPEAK NOW" : "LISTENING...", "live", 0);
+        } else {
+            setStatus("", "", 0);
+        }
     }
 
     function speak(text, opts) {
-        if (!text || !isSpeakerOn()) return false;
-        if (!("speechSynthesis" in window)) return false;
+        if (!text || !isSpeakerOn() || !("speechSynthesis" in window)) {
+            if (micActive || convMode) resumeMicAfterSpeech();
+            return false;
+        }
         const shouldWake = !opts || opts.wake !== false;
         const targetLang = (opts && opts.lang) || detectTextLang(text, resolveRecLang());
         const spokenText = String(text).slice(0, 600);
 
         try {
             clearTimeout(speakWatchdog);
+            clearTimeout(startFallback);
+            // Pause mic right BEFORE calling speechSynthesis.speak so greeting/reply never collides
+            pauseMicForSpeech();
+            speaking = true;
             window.speechSynthesis.cancel();
+
             const utter = new SpeechSynthesisUtterance(spokenText);
             const { voice, needsDeepPitch } = pickMaleVoice(targetLang);
 
@@ -382,7 +423,10 @@
             utter.pitch = needsDeepPitch ? DEFAULT_TONE.pitchFallback : DEFAULT_TONE.pitchMale;
             utter.volume = DEFAULT_TONE.volume;
 
+            let started = false;
             utter.onstart = () => {
+                started = true;
+                clearTimeout(startFallback);
                 speaking = true;
                 pauseMicForSpeech();
                 if (convMode) playConvTone("reply");
@@ -400,10 +444,21 @@
             utter.onend = () => finishSpeechState();
             utter.onerror = () => finishSpeechState();
 
-            // Chrome watchdog: recover listening if speechSynthesis skips onend
-            const maxWaitMs = Math.max(4500, Math.min(24000, spokenText.length * 145));
+            // If browser fails to fire onstart quickly, never strand the microphone
+            startFallback = setTimeout(() => {
+                if (!started && speaking) {
+                    try { window.speechSynthesis.cancel(); } catch { }
+                    finishSpeechState();
+                }
+            }, 1800);
+
+            // Hard watchdog: Chrome can occasionally leave speechSynthesis.speaking stuck true
+            const maxWaitMs = Math.max(4500, Math.min(20000, spokenText.length * 115));
             speakWatchdog = setTimeout(() => {
-                if (speaking && !window.speechSynthesis.speaking) finishSpeechState();
+                if (speaking) {
+                    try { window.speechSynthesis.cancel(); } catch { }
+                    finishSpeechState();
+                }
             }, maxWaitMs);
 
             window.speechSynthesis.speak(utter);
@@ -530,6 +585,10 @@
             if (window.NX) {
                 NX.emit("voice-final", { text: cleaned, detectedLang }, "terminal");
                 NX.emit("ai-work", { cmd: "ANALYZING", duration: 16000 }, "brain");
+            }
+            if (window.NXAI && typeof window.NXAI.ask === "function") {
+                window.NXAI.ask(cleaned, { fromVoice: true, detectedLang });
+            } else if (window.NX) {
                 NX.emit("ai-ask", { text: cleaned, fromVoice: true, detectedLang });
             }
             return;
@@ -610,12 +669,18 @@
                 micError = true;
                 renderMicUI();
                 setStatus("NO MIC FOUND", "warn", 3200);
+            } else if (err === "language-not-supported") {
+                setStatus("LANG FALLBACK -> EN-IN", "warn", 1800);
+                try { localStorage.setItem(LANG_KEY, "en-IN"); } catch { }
+                if (langSelect) langSelect.value = "en-IN";
+                clearTimeout(restartTimer);
+                restartTimer = setTimeout(() => safeStartRecognition(true), 350);
             } else if (err === "no-speech" || err === "aborted") {
                 // expected quiet pause or speech pause
             } else if (err === "network") {
                 setStatus("MIC RECONNECTING...", "warn", 1800);
                 clearTimeout(restartTimer);
-                restartTimer = setTimeout(() => safeStartRecognition(), 850);
+                restartTimer = setTimeout(() => safeStartRecognition(true), 850);
             } else {
                 setStatus("MIC ERR: " + String(err || "fail").toUpperCase(), "warn", 2400);
             }
@@ -625,7 +690,7 @@
             recRunning = false;
             if ((micActive || convMode) && !micError && !pausedForSpeech && !speaking) {
                 clearTimeout(restartTimer);
-                restartTimer = setTimeout(() => safeStartRecognition(), 220);
+                restartTimer = setTimeout(() => safeStartRecognition(false), 220);
             } else {
                 renderMicUI();
             }
@@ -641,12 +706,10 @@
             return false;
         }
         micError = false;
-        if (!recognition) recognition = createRecognition();
-        if (!recognition) return false;
         micActive = true;
         pausedForSpeech = false;
         renderMicUI();
-        safeStartRecognition();
+        safeStartRecognition(false);
         if (window.NXAUDIO) NXAUDIO.play("input");
         return true;
     }
@@ -657,8 +720,10 @@
         pausedForSpeech = false;
         clearTimeout(resumeTimer);
         clearTimeout(restartTimer);
+        clearTimeout(speakWatchdog);
+        clearTimeout(startFallback);
         if (recognition) {
-            try { recognition.stop(); } catch { }
+            try { recognition.abort(); } catch { }
         }
         recRunning = false;
         renderMicUI();
@@ -676,21 +741,32 @@
     }
 
     function startConversation() {
+        if (!SpeechRec) {
+            setStatus("MIC UNSUPPORTED", "warn", 3200);
+            if (window.NXAUDIO) NXAUDIO.play("denied");
+            return;
+        }
         if (!isSpeakerOn()) setSpeaker(true);
-        const ok = startMic();
-        if (!ok) return;
+        micError = false;
+        micActive = true;
         convMode = true;
+        pausedForSpeech = false;
         renderMicUI();
         playConvTone("listen");
         setStatus("CONV · ONLINE", "live", 1800);
-        if (window.NX) NX.emit("ai-work", { cmd: "CONVERSATION", duration: 18000 }, "brain");
+        if (window.NX) {
+            NX.emit("ai-work", { cmd: "CONVERSATION", duration: 18000 }, "brain");
+            NX.emit("voice-state", { listening: true }, "terminal");
+        }
         const curLang = getLang();
         const greet = curLang.startsWith("bn")
             ? "Lucas online ache. Bolo, kemon acho? Ki niye kotha bolbo?"
             : curLang.startsWith("hi")
                 ? "Lucas online hai. Bataiye, kaise madad kar sakta hoon?"
                 : "Hey, Lucas is online. How are you doing? What should we work on?";
-        speak(greet, { wake: true });
+        // Speak greeting first; finishSpeechState() automatically starts a fresh listening session right after!
+        const spoke = speak(greet, { wake: true });
+        if (!spoke) safeStartRecognition(true);
     }
 
     function stopConversation() {
