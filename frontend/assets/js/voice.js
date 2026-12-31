@@ -30,9 +30,12 @@
     let convMode = false;
     let speaking = false;
     let pausedForSpeech = false;
+    let recRunning = false;
     let micError = false;
     let statusTimer = null;
     let resumeTimer = null;
+    let restartTimer = null;
+    let speakWatchdog = null;
     let cachedVoices = [];
 
     function escapeAttr(s) {
@@ -243,6 +246,7 @@
 
     function stopSpeak() {
         speaking = false;
+        clearTimeout(speakWatchdog);
         try {
             if (window.speechSynthesis) window.speechSynthesis.cancel();
         } catch { }
@@ -266,25 +270,43 @@
         setSpeaker(!isSpeakerOn());
     }
 
+    function safeStartRecognition() {
+        if (!recognition || recRunning || (!micActive && !convMode) || micError || speaking || pausedForSpeech) return;
+        try {
+            recognition.lang = resolveRecLang();
+            recognition.start();
+        } catch { }
+    }
+
     function pauseMicForSpeech() {
         if ((!micActive && !convMode) || !recognition) return;
         pausedForSpeech = true;
         clearTimeout(resumeTimer);
+        clearTimeout(restartTimer);
         try { recognition.stop(); } catch { }
     }
 
     function resumeMicAfterSpeech() {
         clearTimeout(resumeTimer);
-        if (!pausedForSpeech) return;
+        clearTimeout(restartTimer);
+        if (!pausedForSpeech && !(micActive || convMode)) return;
         resumeTimer = setTimeout(() => {
             pausedForSpeech = false;
             if ((micActive || convMode) && !micError && !speaking) {
-                try {
-                    recognition.lang = resolveRecLang();
-                    recognition.start();
-                } catch { }
+                safeStartRecognition();
+                setStatus(convMode ? "CONV · LISTENING..." : "LISTENING...", "live", 0);
             }
-        }, 280);
+        }, 320);
+    }
+
+    function finishSpeechState() {
+        clearTimeout(speakWatchdog);
+        if (!speaking) return;
+        speaking = false;
+        resumeMicAfterSpeech();
+        if (convMode) setStatus("CONV · LISTENING...", "live", 0);
+        else if (micActive && !micError) setStatus("LISTENING...", "live", 0);
+        else setStatus("", "", 0);
     }
 
     function speak(text, opts) {
@@ -292,10 +314,12 @@
         if (!("speechSynthesis" in window)) return false;
         const shouldWake = !opts || opts.wake !== false;
         const targetLang = (opts && opts.lang) || detectTextLang(text, resolveRecLang());
+        const spokenText = String(text).slice(0, 600);
 
         try {
+            clearTimeout(speakWatchdog);
             window.speechSynthesis.cancel();
-            const utter = new SpeechSynthesisUtterance(String(text).slice(0, 600));
+            const utter = new SpeechSynthesisUtterance(spokenText);
             const { voice, needsDeepPitch } = pickMaleVoice(targetLang);
 
             if (voice) {
@@ -315,25 +339,19 @@
                 setStatus("LUCAS SPEAKING...", "live", 0);
                 if (shouldWake && window.NX) NX.emit("speak", 16000, "brain");
             };
-            utter.onend = () => {
-                speaking = false;
-                resumeMicAfterSpeech();
-                if (convMode) setStatus("CONV · LISTENING...", "live", 0);
-                else if (micActive && !micError) setStatus("LISTENING...", "live", 0);
-                else setStatus("", "", 0);
-            };
-            utter.onerror = () => {
-                speaking = false;
-                resumeMicAfterSpeech();
-                if (convMode) setStatus("CONV · LISTENING...", "live", 0);
-                else setStatus("", "", 0);
-            };
+            utter.onend = () => finishSpeechState();
+            utter.onerror = () => finishSpeechState();
+
+            // Chrome watchdog: recover listening if speechSynthesis skips onend
+            const maxWaitMs = Math.max(4500, Math.min(24000, spokenText.length * 145));
+            speakWatchdog = setTimeout(() => {
+                if (speaking && !window.speechSynthesis.speaking) finishSpeechState();
+            }, maxWaitMs);
 
             window.speechSynthesis.speak(utter);
             return true;
         } catch {
-            speaking = false;
-            resumeMicAfterSpeech();
+            finishSpeechState();
             return false;
         }
     }
@@ -491,6 +509,7 @@
         rec.lang = resolveRecLang();
 
         rec.onstart = () => {
+            recRunning = true;
             micError = false;
             renderMicUI();
             setStatus(convMode ? "CONV · LISTENING..." : "LISTENING...", "live", 0);
@@ -513,32 +532,33 @@
             if (err === "not-allowed" || err === "service-not-allowed") {
                 micActive = false;
                 convMode = false;
+                recRunning = false;
                 micError = true;
                 renderMicUI();
                 setStatus("MIC DENIED", "warn", 3200);
             } else if (err === "audio-capture") {
                 micActive = false;
                 convMode = false;
+                recRunning = false;
                 micError = true;
                 renderMicUI();
                 setStatus("NO MIC FOUND", "warn", 3200);
             } else if (err === "no-speech" || err === "aborted") {
                 // expected quiet pause or speech pause
+            } else if (err === "network") {
+                setStatus("MIC RECONNECTING...", "warn", 1800);
+                clearTimeout(restartTimer);
+                restartTimer = setTimeout(() => safeStartRecognition(), 850);
             } else {
                 setStatus("MIC ERR: " + String(err || "fail").toUpperCase(), "warn", 2400);
             }
         };
 
         rec.onend = () => {
+            recRunning = false;
             if ((micActive || convMode) && !micError && !pausedForSpeech && !speaking) {
-                setTimeout(() => {
-                    if ((micActive || convMode) && !micError && !pausedForSpeech && !speaking) {
-                        try {
-                            rec.lang = resolveRecLang();
-                            rec.start();
-                        } catch { }
-                    }
-                }, 180);
+                clearTimeout(restartTimer);
+                restartTimer = setTimeout(() => safeStartRecognition(), 220);
             } else {
                 renderMicUI();
             }
@@ -556,14 +576,11 @@
         micError = false;
         if (!recognition) recognition = createRecognition();
         if (!recognition) return false;
-        recognition.lang = resolveRecLang();
         micActive = true;
         pausedForSpeech = false;
         renderMicUI();
-        try {
-            recognition.start();
-            if (window.NXAUDIO) NXAUDIO.play("input");
-        } catch { }
+        safeStartRecognition();
+        if (window.NXAUDIO) NXAUDIO.play("input");
         return true;
     }
 
@@ -572,16 +589,19 @@
         convMode = false;
         pausedForSpeech = false;
         clearTimeout(resumeTimer);
+        clearTimeout(restartTimer);
         if (recognition) {
             try { recognition.stop(); } catch { }
         }
+        recRunning = false;
         renderMicUI();
         setStatus("MIC OFF", "", 1400);
     }
 
+    // Turning MIC ON automatically engages full hands-free Conversation Mode
     function toggleMic() {
-        if (micActive) stopMic();
-        else startMic();
+        if (micActive || convMode) stopConversation();
+        else startConversation();
     }
 
     function startConversation() {
