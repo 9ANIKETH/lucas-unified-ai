@@ -704,10 +704,21 @@
         }
     });
 
+    /* ---------- 10s keep-alive ping (keeps cloud instance warm) ---------- */
+
+    function startClientKeepAlive() {
+        if (location.protocol !== "http:" && location.protocol !== "https:") return;
+        const ping = () => {
+            fetch("/api/health?ka=1", { cache: "no-store" }).catch(() => { });
+        };
+        setInterval(ping, 10000);
+    }
+
     /* ---------- init ---------- */
 
     buildPicker();
     setTheme(STORE.theme);
     initSettings();
     runBoot();
+    startClientKeepAlive();
 })();
