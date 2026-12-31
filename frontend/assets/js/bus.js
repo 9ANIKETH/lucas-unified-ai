@@ -80,10 +80,17 @@
             };
 
             if (IS_SHELL) {
+                // Deliver to shell-level listeners (voice.js, shell.js, ai-agent.js)
+                // when broadcasting or targeting the shell itself.
+                if (!target || target === PAGE) {
+                    deliver(msg);
+                }
                 if (target) {
-                    const frame = registry[target];
-                    if (frame && frame.contentWindow) {
-                        frame.contentWindow.postMessage(msg, "*");
+                    if (target !== PAGE) {
+                        const frame = registry[target];
+                        if (frame && frame.contentWindow) {
+                            frame.contentWindow.postMessage(msg, "*");
+                        }
                     }
                 } else {
                     Object.keys(registry).forEach((name) => {
