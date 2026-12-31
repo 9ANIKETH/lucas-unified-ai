@@ -35,7 +35,7 @@ const HOST = "user";
 
     const TABS = [0, 1, 2, 3, 4].map((id) => ({
         id,
-        name: id === 0 ? "01 — TERMINAL" : `0${id + 1} — READY`,
+        name: id === 0 ? "01 · AI" : `0${id + 1}`,
         cwd: "~",
         lines: [],
         hist: [],
@@ -560,7 +560,7 @@ Developer: ANIKETH DEY`, "success", t);
         t.lines.push({ text: `[ OK ] Session ${t.id + 1} started.`, type: "success" });
         t.lines.push({ text: '[ INFO ] Type "help" for available commands.', type: "muted" });
 
-        t.name = `0${t.id + 1} — lucas`;
+        t.name = `0${t.id + 1} · AI`;
         t.booted = true;
 
         if (t.id === activeTab) render();
@@ -743,6 +743,38 @@ Developer: ANIKETH DEY`, "success", t);
         const suffix = payload.actionCount ? ` (${payload.actionCount} action executed)` : "";
         const prefix = payload.ok === false ? "" : "LUCAS > ";
         print(prefix + payload.reply + suffix, payload.ok === false ? "warning" : "chat-ai");
+    });
+
+    NX.on("voice-interim", (payload) => {
+        if (!input) return;
+        const txt = payload && typeof payload.text === "string" ? payload.text : "";
+        if (txt) {
+            input.value = txt;
+            input.classList.add("voice-live");
+        } else {
+            if (input.classList.contains("voice-live")) input.value = "";
+            input.classList.remove("voice-live");
+        }
+    });
+
+    NX.on("voice-final", (payload) => {
+        const txt = payload && typeof payload.text === "string" ? payload.text.trim() : "";
+        if (!txt) return;
+        if (input) {
+            input.value = "";
+            input.classList.remove("voice-live");
+        }
+        const t = tab();
+        print(`YOU (VOICE) > ${txt}`, "chat-user voice-user", t);
+        print("[ ANALYZING ] Understanding speech & project context...", "muted analyzing", t);
+        t.hist.push(txt);
+        if (t.hist.length > 100) t.hist.shift();
+        t.histIdx = t.hist.length;
+    });
+
+    NX.on("voice-state", (payload) => {
+        const listening = Boolean(payload && payload.listening);
+        if (promptLabel) promptLabel.classList.toggle("mic-live", listening);
     });
 
     NX.on("theme", (payload) => {
