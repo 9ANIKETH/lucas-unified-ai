@@ -37,6 +37,54 @@
     let restartTimer = null;
     let speakWatchdog = null;
     let cachedVoices = [];
+    let toneCtx = null;
+
+    // Default calm, confident JARVIS-style male tone for Conversation Mode
+    const DEFAULT_TONE = {
+        rate: 0.96,
+        pitchMale: 0.82,
+        pitchFallback: 0.72,
+        volume: 1.0
+    };
+
+    function playConvTone(kind) {
+        if (!isSpeakerOn()) return;
+        try {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            if (!toneCtx) toneCtx = new AC();
+            if (toneCtx.state === "suspended") toneCtx.resume().catch(() => { });
+            const now = toneCtx.currentTime;
+            const osc = toneCtx.createOscillator();
+            const gain = toneCtx.createGain();
+            osc.type = "sine";
+            if (kind === "listen") {
+                osc.frequency.setValueAtTime(520, now);
+                osc.frequency.exponentialRampToValueAtTime(690, now + 0.09);
+                gain.gain.setValueAtTime(0.0001, now);
+                gain.gain.linearRampToValueAtTime(0.055, now + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+                osc.connect(gain); gain.connect(toneCtx.destination);
+                osc.start(now); osc.stop(now + 0.17);
+            } else if (kind === "reply") {
+                osc.frequency.setValueAtTime(440, now);
+                osc.frequency.exponentialRampToValueAtTime(554, now + 0.08);
+                gain.gain.setValueAtTime(0.0001, now);
+                gain.gain.linearRampToValueAtTime(0.045, now + 0.012);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+                osc.connect(gain); gain.connect(toneCtx.destination);
+                osc.start(now); osc.stop(now + 0.15);
+            } else if (kind === "stop") {
+                osc.frequency.setValueAtTime(520, now);
+                osc.frequency.exponentialRampToValueAtTime(360, now + 0.11);
+                gain.gain.setValueAtTime(0.0001, now);
+                gain.gain.linearRampToValueAtTime(0.048, now + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+                osc.connect(gain); gain.connect(toneCtx.destination);
+                osc.start(now); osc.stop(now + 0.19);
+            }
+        } catch { }
+    }
 
     function escapeAttr(s) {
         return String(s || "").replace(/[&<>"']/g, (c) => (
@@ -330,13 +378,14 @@
                 utter.lang = targetLang;
             }
 
-            utter.rate = needsDeepPitch ? 0.96 : 1.00;
-            utter.pitch = needsDeepPitch ? 0.72 : 0.88;
-            utter.volume = 1.0;
+            utter.rate = DEFAULT_TONE.rate;
+            utter.pitch = needsDeepPitch ? DEFAULT_TONE.pitchFallback : DEFAULT_TONE.pitchMale;
+            utter.volume = DEFAULT_TONE.volume;
 
             utter.onstart = () => {
                 speaking = true;
                 pauseMicForSpeech();
+                if (convMode) playConvTone("reply");
                 setStatus("LUCAS SPEAKING...", "live", 0);
                 if (window.NX) {
                     if (shouldWake) NX.emit("speak", 16000, "brain");
@@ -619,6 +668,7 @@
         if (!ok) return;
         convMode = true;
         renderMicUI();
+        playConvTone("listen");
         setStatus("CONV · ONLINE", "live", 1800);
         if (window.NX) NX.emit("ai-work", { cmd: "CONVERSATION", duration: 18000 }, "brain");
         const curLang = getLang();
@@ -631,9 +681,11 @@
     }
 
     function stopConversation() {
+        const wasOn = convMode || micActive;
         convMode = false;
         stopMic();
         stopSpeak();
+        if (wasOn) playConvTone("stop");
         renderMicUI();
         setStatus("CONV OFF", "", 1600);
         if (window.NX) NX.emit("ai-idle", {}, "brain");
