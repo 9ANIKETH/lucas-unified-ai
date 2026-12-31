@@ -777,6 +777,11 @@ Developer: ANIKETH DEY`, "success", t);
         if (promptLabel) promptLabel.classList.toggle("mic-live", listening);
     });
 
+    NX.on("voice-info", (payload) => {
+        if (!payload || !payload.text) return;
+        print(payload.text, payload.tone || "muted");
+    });
+
     NX.on("theme", (payload) => {
         NXHELP.applyTheme(payload.name);
     });
