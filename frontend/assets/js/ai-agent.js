@@ -19,7 +19,74 @@
     const ALLOWED_TERM_CMDS = new Set(["help", "ls", "sysinfo", "ping", "neofetch", "date", "whoami", "about", "clear"]);
 
     const history = [];
+    const turnQueue = [];
     let busy = false;
+    let reqSeq = 0;
+
+    // Dedicated background Web Worker thread keeps UI / 3D Earth silky smooth
+    let worker = null;
+    const workerPending = new Map();
+    try {
+        if (typeof Worker === "function") {
+            worker = new Worker("assets/js/voice-worker.js");
+            worker.onmessage = (ev) => {
+                const msg = ev.data;
+                if (!msg || msg.type !== "chat_result") return;
+                const resolver = workerPending.get(msg.id);
+                if (resolver) {
+                    workerPending.delete(msg.id);
+                    resolver(msg);
+                }
+            };
+            worker.onerror = () => {
+                worker = null;
+                for (const [, resolve] of workerPending) {
+                    resolve({ ok: false, status: 0, error: "Worker fallback" });
+                }
+                workerPending.clear();
+            };
+        }
+    } catch {
+        worker = null;
+    }
+
+    function callChat(payload) {
+        if (worker) {
+            return new Promise((resolve) => {
+                const id = ++reqSeq;
+                const timer = setTimeout(() => {
+                    if (workerPending.delete(id)) resolve({ ok: false, status: 504, error: "AI request timed out." });
+                }, 28000);
+                workerPending.set(id, (res) => {
+                    clearTimeout(timer);
+                    resolve(res);
+                });
+                worker.postMessage({
+                    type: "chat",
+                    id,
+                    message: payload.message,
+                    history: payload.history,
+                    context: payload.context,
+                    fallbackLang: payload.fallbackLang,
+                });
+            });
+        }
+        return fetch("/api/ai/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                message: payload.message,
+                history: payload.history,
+                context: payload.context,
+            }),
+        })
+            .then(async (r) => ({
+                ok: r.ok,
+                status: r.status,
+                data: await r.json().catch(() => null),
+            }))
+            .catch(() => ({ ok: false, status: 0, error: "Could not reach /api/ai/chat." }));
+    }
 
     function gatherLiveContext() {
         const ctx = {
@@ -201,31 +268,32 @@ VOICE:    ${window.NXVOICE?.isConvOn() ? "CONVERSATION ON" : (window.NXVOICE?.is
         }
     }
 
-    async function ask(text, opts) {
+    function ask(text, opts) {
         const msg = String(text || "").trim().slice(0, 2000);
         if (!msg) return;
-        if (busy) {
-            if (window.NX) NX.emit("ai-reply", { ok: false, reply: "LUCAS AI is processing the previous command..." }, "terminal");
-            return;
-        }
+        turnQueue.push({ msg, opts: opts || {} });
+        if (turnQueue.length > 6) turnQueue.shift();
+        drainQueue();
+    }
 
+    async function drainQueue() {
+        if (busy || !turnQueue.length) return;
         busy = true;
+        const { msg, opts } = turnQueue.shift();
+
         if (window.NX) NX.emit("ai-work", { cmd: "THINKING", duration: 18000 }, "brain");
 
         try {
-            const r = await fetch("/api/ai/chat", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    message: msg,
-                    history: history.slice(-8),
-                    context: gatherLiveContext(),
-                }),
+            const res = await callChat({
+                message: msg,
+                history: history.slice(-8),
+                context: gatherLiveContext(),
+                fallbackLang: opts.detectedLang || (window.NXVOICE ? window.NXVOICE.getLang() : "en-IN"),
             });
-            const data = await r.json();
+            const data = res && res.data;
 
-            if (!r.ok || !data || data.ok === false) {
-                const errMsg = (data && data.error) || "AI API not configured. Add your key in .env and restart.";
+            if (!res || !res.ok || !data || data.ok === false) {
+                const errMsg = (data && data.error) || (res && res.error) || "Could not reach /api/ai/chat.";
                 if (window.NX) NX.emit("ai-reply", { ok: false, reply: errMsg }, "terminal");
                 return;
             }
@@ -240,12 +308,12 @@ VOICE:    ${window.NXVOICE?.isConvOn() ? "CONVERSATION ON" : (window.NXVOICE?.is
 
             if (window.NX) {
                 NX.emit("ai-reply", { ok: true, reply, actionCount: ran, provider: data.provider }, "terminal");
-                const shouldSpeak = Boolean((opts && opts.fromVoice) || (window.NXVOICE && window.NXVOICE.isSpeakerOn && window.NXVOICE.isSpeakerOn()));
-                if (shouldSpeak && window.NXVOICE) {
-                    const keepAwake = !actions.some((a) => a && a.type === "sleep_ai");
-                    const speakLang = data.lang || (opts && opts.detectedLang) || undefined;
-                    NX.emit("tts", { text: reply, wake: keepAwake, lang: speakLang });
-                }
+            }
+            const shouldSpeak = Boolean(opts.fromVoice || (window.NXVOICE && window.NXVOICE.isSpeakerOn && window.NXVOICE.isSpeakerOn()));
+            if (shouldSpeak && window.NXVOICE && typeof window.NXVOICE.speak === "function") {
+                const keepAwake = !actions.some((a) => a && a.type === "sleep_ai");
+                const speakLang = data.lang || res.langHint || opts.detectedLang || undefined;
+                window.NXVOICE.speak(reply, { wake: keepAwake, lang: speakLang });
             }
         } catch {
             if (window.NX) {
@@ -253,6 +321,9 @@ VOICE:    ${window.NXVOICE?.isConvOn() ? "CONVERSATION ON" : (window.NXVOICE?.is
             }
         } finally {
             busy = false;
+            if (turnQueue.length) {
+                setTimeout(drainQueue, 80);
+            }
         }
     }
 
