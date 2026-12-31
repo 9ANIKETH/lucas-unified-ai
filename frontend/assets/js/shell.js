@@ -73,6 +73,7 @@
     NX.forward("ai-work", "brain");
     NX.forward("ai-idle", "brain");
     NX.forward("speak", "brain");
+    NX.forward("speak-state", "brain");
 
     /* ---------- theme ---------- */
 
