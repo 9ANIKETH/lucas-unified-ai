@@ -36,8 +36,45 @@
     let resumeTimer = null;
     let restartTimer = null;
     let speakWatchdog = null;
+    let speakDelayTimer = null;
     let startFallback = null;
+    let micPrimed = false;
     let cachedVoices = [];
+
+    function logVoiceToPanel(text, tone) {
+        if (window.NX) NX.emit("voice-info", { text, tone: tone || "muted" }, "terminal");
+    }
+
+    async function primeMicPermission() {
+        if (micPrimed || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return true;
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream.getTracks().forEach((tr) => tr.stop());
+            micPrimed = true;
+            return true;
+        } catch (err) {
+            const name = err && err.name;
+            if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+                micError = true;
+                micActive = false;
+                convMode = false;
+                renderMicUI();
+                setStatus("MIC DENIED", "warn", 3600);
+                logVoiceToPanel("[ WARN ] Microphone permission denied — allow mic in browser address bar.", "warning");
+                return false;
+            }
+            if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+                micError = true;
+                micActive = false;
+                convMode = false;
+                renderMicUI();
+                setStatus("NO MIC FOUND", "warn", 3600);
+                logVoiceToPanel("[ WARN ] No microphone detected on this device.", "warning");
+                return false;
+            }
+            return true;
+        }
+    }
     let toneCtx = null;
 
     // Default calm, confident JARVIS-style male tone for Conversation Mode
@@ -296,8 +333,12 @@
     function stopSpeak() {
         speaking = false;
         clearTimeout(speakWatchdog);
+        clearTimeout(speakDelayTimer);
+        clearTimeout(startFallback);
         try {
-            if (window.speechSynthesis) window.speechSynthesis.cancel();
+            if (window.speechSynthesis && (window.speechSynthesis.speaking || window.speechSynthesis.pending)) {
+                window.speechSynthesis.cancel();
+            }
         } catch { }
         resumeMicAfterSpeech();
     }
@@ -403,65 +444,77 @@
 
         try {
             clearTimeout(speakWatchdog);
+            clearTimeout(speakDelayTimer);
             clearTimeout(startFallback);
-            // Pause mic right BEFORE calling speechSynthesis.speak so greeting/reply never collides
+            // Pause mic BEFORE speaking so greeting/reply never echoes
             pauseMicForSpeech();
             speaking = true;
-            window.speechSynthesis.cancel();
 
-            const utter = new SpeechSynthesisUtterance(spokenText);
-            const { voice, needsDeepPitch } = pickMaleVoice(targetLang);
-
-            if (voice) {
-                utter.voice = voice;
-                utter.lang = voice.lang || targetLang;
-            } else {
-                utter.lang = targetLang;
+            const needsCancel = window.speechSynthesis.speaking || window.speechSynthesis.pending;
+            if (needsCancel) {
+                try { window.speechSynthesis.cancel(); } catch { }
             }
 
-            utter.rate = DEFAULT_TONE.rate;
-            utter.pitch = needsDeepPitch ? DEFAULT_TONE.pitchFallback : DEFAULT_TONE.pitchMale;
-            utter.volume = DEFAULT_TONE.volume;
+            const doSpeak = () => {
+                if (!speaking || !isSpeakerOn()) return;
+                const utter = new SpeechSynthesisUtterance(spokenText);
+                const { voice, needsDeepPitch } = pickMaleVoice(targetLang);
 
-            let started = false;
-            utter.onstart = () => {
-                started = true;
-                clearTimeout(startFallback);
-                speaking = true;
-                pauseMicForSpeech();
-                if (convMode) playConvTone("reply");
-                setStatus("LUCAS SPEAKING...", "live", 0);
-                if (window.NX) {
-                    if (shouldWake) NX.emit("speak", 16000, "brain");
-                    NX.emit("speak-state", { speaking: true, beat: 0.9 }, "brain");
+                if (voice) {
+                    utter.voice = voice;
+                    utter.lang = voice.lang || targetLang;
+                } else {
+                    utter.lang = targetLang;
                 }
+
+                utter.rate = DEFAULT_TONE.rate;
+                utter.pitch = needsDeepPitch ? DEFAULT_TONE.pitchFallback : DEFAULT_TONE.pitchMale;
+                utter.volume = DEFAULT_TONE.volume;
+
+                let started = false;
+                utter.onstart = () => {
+                    started = true;
+                    clearTimeout(startFallback);
+                    speaking = true;
+                    pauseMicForSpeech();
+                    if (convMode) playConvTone("reply");
+                    setStatus("LUCAS SPEAKING...", "live", 0);
+                    if (window.NX) {
+                        if (shouldWake) NX.emit("speak", 16000, "brain");
+                        NX.emit("speak-state", { speaking: true, beat: 0.9 }, "brain");
+                    }
+                };
+                utter.onboundary = () => {
+                    if (speaking && window.NX) {
+                        NX.emit("speak-state", { speaking: true, beat: 1.0 }, "brain");
+                    }
+                };
+                utter.onend = () => finishSpeechState();
+                utter.onerror = () => finishSpeechState();
+
+                // If browser fails to start synthesis quickly, never strand the microphone
+                startFallback = setTimeout(() => {
+                    if (!started && speaking) {
+                        try { window.speechSynthesis.cancel(); } catch { }
+                        finishSpeechState();
+                    }
+                }, 1600);
+
+                // Hard watchdog: unlock mic even if Chrome leaves speechSynthesis stuck
+                const maxWaitMs = Math.max(4500, Math.min(20000, spokenText.length * 115));
+                speakWatchdog = setTimeout(() => {
+                    if (speaking) {
+                        try { window.speechSynthesis.cancel(); } catch { }
+                        finishSpeechState();
+                    }
+                }, maxWaitMs);
+
+                window.speechSynthesis.speak(utter);
             };
-            utter.onboundary = () => {
-                if (speaking && window.NX) {
-                    NX.emit("speak-state", { speaking: true, beat: 1.0 }, "brain");
-                }
-            };
-            utter.onend = () => finishSpeechState();
-            utter.onerror = () => finishSpeechState();
 
-            // If browser fails to fire onstart quickly, never strand the microphone
-            startFallback = setTimeout(() => {
-                if (!started && speaking) {
-                    try { window.speechSynthesis.cancel(); } catch { }
-                    finishSpeechState();
-                }
-            }, 1800);
-
-            // Hard watchdog: Chrome can occasionally leave speechSynthesis.speaking stuck true
-            const maxWaitMs = Math.max(4500, Math.min(20000, spokenText.length * 115));
-            speakWatchdog = setTimeout(() => {
-                if (speaking) {
-                    try { window.speechSynthesis.cancel(); } catch { }
-                    finishSpeechState();
-                }
-            }, maxWaitMs);
-
-            window.speechSynthesis.speak(utter);
+            // Avoid Chrome same-tick cancel()+speak() swallow bug
+            if (needsCancel) speakDelayTimer = setTimeout(doSpeak, 70);
+            else doSpeak();
             return true;
         } catch {
             finishSpeechState();
@@ -740,13 +793,17 @@
         else startConversation();
     }
 
-    function startConversation() {
+    async function startConversation() {
         if (!SpeechRec) {
             setStatus("MIC UNSUPPORTED", "warn", 3200);
+            logVoiceToPanel("[ WARN ] SpeechRecognition not supported in this browser. Use Chrome or Edge.", "warning");
             if (window.NXAUDIO) NXAUDIO.play("denied");
             return;
         }
         if (!isSpeakerOn()) setSpeaker(true);
+        const ok = await primeMicPermission();
+        if (!ok) return;
+
         micError = false;
         micActive = true;
         convMode = true;
@@ -754,6 +811,7 @@
         renderMicUI();
         playConvTone("listen");
         setStatus("CONV · ONLINE", "live", 1800);
+        logVoiceToPanel("[ VOICE ] Conversation mode ON (multi-threaded) — listening for any language...", "success");
         if (window.NX) {
             NX.emit("ai-work", { cmd: "CONVERSATION", duration: 18000 }, "brain");
             NX.emit("voice-state", { listening: true }, "terminal");
@@ -763,8 +821,7 @@
             ? "Lucas online ache. Bolo, kemon acho? Ki niye kotha bolbo?"
             : curLang.startsWith("hi")
                 ? "Lucas online hai. Bataiye, kaise madad kar sakta hoon?"
-                : "Hey, Lucas is online. How are you doing? What should we work on?";
-        // Speak greeting first; finishSpeechState() automatically starts a fresh listening session right after!
+                : "Hey, Lucas is online. I am listening. How can I help you?";
         const spoke = speak(greet, { wake: true });
         if (!spoke) safeStartRecognition(true);
     }
