@@ -564,8 +564,9 @@ const earthReady = () => fs.existsSync(path.join(EARTH_DIST_DIR, 'index.html'));
 const server = http.createServer(async (req, res) => {
   const startedAt = Date.now();
   let reqPath = '/';
+  let skipLog = false;
   res.once('finish', () => {
-    recordServerEvent(req.method || 'GET', reqPath, res.statusCode || 200, Date.now() - startedAt);
+    if (!skipLog) recordServerEvent(req.method || 'GET', reqPath, res.statusCode || 200, Date.now() - startedAt);
   });
 
   try {
@@ -579,6 +580,7 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     reqPath = pathname;
+    if (pathname === '/api/health' && reqUrl.searchParams.has('ka')) skipLog = true;
 
     // Reject dotfiles anywhere globally (e.g. /.env, /.git, /earth/.env)
     if (pathname.split('/').some((seg) => seg.startsWith('.') && seg !== '')) {
@@ -609,6 +611,13 @@ const server = http.createServer(async (req, res) => {
         earthBuilt: earthReady(),
         earthProviders: earthApisLoaded,
         uptimeSec: Math.round(process.uptime()),
+        keepAlive: {
+          enabled: keepAliveState.enabled,
+          intervalMs: keepAliveState.intervalMs,
+          pings: keepAliveState.pings,
+          lastStatus: keepAliveState.lastStatus,
+          lastOkAt: keepAliveState.lastOkAt,
+        },
       });
       return;
     }
@@ -731,6 +740,53 @@ const server = http.createServer(async (req, res) => {
 server.keepAliveTimeout = 65_000;
 server.headersTimeout = 66_000;
 
+/* ---------- 10s Render Keep-Alive Self-Ping ---------- */
+
+const keepAliveState = {
+  enabled: false,
+  intervalMs: 0,
+  pings: 0,
+  lastStatus: null,
+  lastOkAt: null,
+};
+
+function startKeepAlive() {
+  const rawInterval = process.env.KEEPALIVE_MS;
+  if (rawInterval === '0') return;
+
+  const baseExternal = String(process.env.KEEPALIVE_URL || process.env.RENDER_EXTERNAL_URL || '').trim().replace(/\/+$/, '');
+  if (!baseExternal) return;
+
+  const pingUrl = baseExternal.includes('/api/health')
+    ? baseExternal
+    : `${baseExternal}/api/health?ka=1`;
+  const intervalMs = Math.max(10_000, Number(rawInterval || 10_000));
+
+  keepAliveState.enabled = true;
+  keepAliveState.intervalMs = intervalMs;
+
+  const ping = async () => {
+    try {
+      const r = await fetch(pingUrl, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(8_000),
+        headers: { 'User-Agent': `LUCAS-KeepAlive/${APP_VERSION}` },
+      });
+      keepAliveState.pings++;
+      keepAliveState.lastStatus = r.status;
+      if (r.ok) keepAliveState.lastOkAt = new Date().toISOString();
+    } catch {
+      keepAliveState.pings++;
+      keepAliveState.lastStatus = 0;
+    }
+  };
+
+  setTimeout(() => { ping(); }, 5_000).unref();
+  setInterval(ping, intervalMs).unref();
+  console.log(`[KEEPALIVE] Active every ${intervalMs / 1000}s -> ${pingUrl}`);
+}
+
 await mountEarthProviders(server);
 
 server.listen(PORT, HOST, () => {
@@ -742,4 +798,5 @@ server.listen(PORT, HOST, () => {
   console.log(' SECURITY              : CSRF + RateLimit + Headers + DotfileBlock');
   console.log(' PERFORMANCE           : Gzip + ETag(304) + Immutable Assets');
   console.log('==================================================');
+  startKeepAlive();
 });
