@@ -525,10 +525,11 @@
         // 6. Auto-detect spoken language for TTS reply when set to AUTO
         const detectedLang = detectTextLang(cleaned, resolveRecLang());
 
-        // 7. Conversation Mode -> natural talk + full AI control in ANY language!
+        // 7. Conversation Mode -> auto-type into right panel, analyze, answer & speak!
         if (convMode) {
             if (window.NX) {
-                NX.emit("ai-work", { cmd: "LISTENING", duration: 16000 }, "brain");
+                NX.emit("voice-final", { text: cleaned, detectedLang }, "terminal");
+                NX.emit("ai-work", { cmd: "ANALYZING", duration: 16000 }, "brain");
                 NX.emit("ai-ask", { text: cleaned, fromVoice: true, detectedLang });
             }
             return;
@@ -570,6 +571,7 @@
             recRunning = true;
             micError = false;
             renderMicUI();
+            if (window.NX) NX.emit("voice-state", { listening: true }, "terminal");
             setStatus(convMode ? "CONV · LISTENING..." : "LISTENING...", "live", 0);
         };
 
@@ -579,10 +581,17 @@
             for (let i = event.resultIndex; i < event.results.length; i++) {
                 const res = event.results[i];
                 const text = res[0] ? res[0].transcript : "";
-                if (res.isFinal) handleTranscript(text);
-                else interim += text;
+                if (res.isFinal) {
+                    if (window.NX) NX.emit("voice-interim", { text: "" }, "terminal");
+                    handleTranscript(text);
+                } else {
+                    interim += text;
+                }
             }
-            if (interim.trim()) setStatus("..." + interim.trim().slice(-24), "live", 0);
+            if (interim.trim()) {
+                setStatus("..." + interim.trim().slice(-24), "live", 0);
+                if (window.NX) NX.emit("voice-interim", { text: interim.trim() }, "terminal");
+            }
         };
 
         rec.onerror = (event) => {
@@ -653,6 +662,10 @@
         }
         recRunning = false;
         renderMicUI();
+        if (window.NX) {
+            NX.emit("voice-interim", { text: "" }, "terminal");
+            NX.emit("voice-state", { listening: false }, "terminal");
+        }
         setStatus("MIC OFF", "", 1400);
     }
 
