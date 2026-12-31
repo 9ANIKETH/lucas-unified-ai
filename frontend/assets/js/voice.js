@@ -303,6 +303,7 @@
         clearTimeout(speakWatchdog);
         if (!speaking) return;
         speaking = false;
+        if (window.NX) NX.emit("speak-state", { speaking: false }, "brain");
         resumeMicAfterSpeech();
         if (convMode) setStatus("CONV · LISTENING...", "live", 0);
         else if (micActive && !micError) setStatus("LISTENING...", "live", 0);
@@ -337,7 +338,15 @@
                 speaking = true;
                 pauseMicForSpeech();
                 setStatus("LUCAS SPEAKING...", "live", 0);
-                if (shouldWake && window.NX) NX.emit("speak", 16000, "brain");
+                if (window.NX) {
+                    if (shouldWake) NX.emit("speak", 16000, "brain");
+                    NX.emit("speak-state", { speaking: true, beat: 0.9 }, "brain");
+                }
+            };
+            utter.onboundary = () => {
+                if (speaking && window.NX) {
+                    NX.emit("speak-state", { speaking: true, beat: 1.0 }, "brain");
+                }
             };
             utter.onend = () => finishSpeechState();
             utter.onerror = () => finishSpeechState();
