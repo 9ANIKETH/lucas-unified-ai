@@ -73,12 +73,14 @@
         }
 
         .tab {
-            padding: 10px 12px;
-            border-right: 1px solid var(--line);
+            padding: 10px 11px;
+            border-right: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
             font-size: 9px;
+            letter-spacing: .08em;
             cursor: pointer;
             white-space: nowrap;
             color: var(--dim);
+            transition: color .16s ease, background .16s ease;
         }
 
         .tab:hover {
@@ -86,7 +88,9 @@
         }
 
         .tab.active {
-            background: color-mix(in srgb, var(--panel2) 85%, var(--panel));
+            background:
+                linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, transparent 100%),
+                color-mix(in srgb, var(--panel2) 78%, transparent);
             color: var(--bright);
             border-top: 2px solid var(--cyan);
             padding-top: 8px;
@@ -136,15 +140,34 @@
         }
 
         .log-line.chat-ai {
-            color: var(--accent);
+            color: color-mix(in srgb, var(--bright) 88%, var(--accent));
             border-left: 2px solid var(--cyan);
-            padding-left: 10px;
-            margin: 6px 0 10px;
+            background: color-mix(in srgb, var(--cyan) 6%, transparent);
+            padding: 6px 10px;
+            margin: 6px 0 12px;
+            border-radius: 0 3px 3px 0;
         }
 
         .log-line.chat-user {
             color: var(--bright);
             margin-top: 14px;
+            padding-left: 2px;
+        }
+
+        .log-line.voice-user {
+            color: var(--accent);
+        }
+
+        .log-line.analyzing {
+            font-size: 10.5px;
+            letter-spacing: .04em;
+            opacity: .85;
+            animation: lucasAnalyzePulse 1.4s ease-in-out infinite;
+        }
+
+        @keyframes lucasAnalyzePulse {
+            0%, 100% { opacity: .52; }
+            50% { opacity: 1; }
         }
 
         .prompt-wrap {
@@ -152,11 +175,30 @@
             align-items: center;
             gap: 9px;
             margin-top: 12px;
+            padding-top: 8px;
+            border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
         }
 
         .prompt {
             color: var(--accent);
             white-space: nowrap;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .prompt.mic-live::before {
+            content: "";
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--cyan);
+            box-shadow: 0 0 8px var(--cyan);
+            animation: lucasAnalyzePulse 1.1s ease-in-out infinite;
+        }
+
+        #command.voice-live {
+            color: var(--accent);
         }
 
         #command {
@@ -179,11 +221,11 @@
         <div class="panel-head">
 
             <div class="tabs" id="shellTabs">
-                <span class="tab active" data-tab="0">01 — TERMINAL</span>
-                <span class="tab" data-tab="1">02 — READY</span>
-                <span class="tab" data-tab="2">03 — READY</span>
-                <span class="tab" data-tab="3">04 — READY</span>
-                <span class="tab" data-tab="4">05 — READY</span>
+                <span class="tab active" data-tab="0">01 · AI</span>
+                <span class="tab" data-tab="1">02</span>
+                <span class="tab" data-tab="2">03</span>
+                <span class="tab" data-tab="3">04</span>
+                <span class="tab" data-tab="4">05</span>
             </div>
 
             <div class="term-tools">
