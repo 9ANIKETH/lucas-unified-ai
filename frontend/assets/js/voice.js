@@ -55,6 +55,9 @@
     let vadSpeechStart = 0;
     let vadLastLoud = 0;
     let vadBusyUpload = false;
+    let neuralAudio = null;
+    let neuralBeatTimer = null;
+    let neuralAbort = null;
 
     function logVoiceToPanel(text, tone) {
         if (window.NX) NX.emit("voice-info", { text, tone: tone || "muted" }, "terminal");
@@ -92,21 +95,22 @@
     }
     let toneCtx = null;
 
-    // Multi-tone smooth Indian male voice generator presets
+    // Voxora-parity Same-Tone Lock presets (Microsoft Natural Neural Male voices)
     const TONE_PRESETS = {
-        jarvis:    { label: "JARVIS BARITONE", rate: 0.94, pitchMale: 0.84, pitchFallback: 0.72, volume: 1.0, chime: [440, 554] },
-        warm:      { label: "WARM NATURAL",    rate: 0.97, pitchMale: 0.92, pitchFallback: 0.80, volume: 1.0, chime: [480, 600] },
-        deep:      { label: "HEAVY BASS",      rate: 0.90, pitchMale: 0.72, pitchFallback: 0.62, volume: 1.0, chime: [330, 440] },
-        crisp:     { label: "FAST TACTICAL",   rate: 1.08, pitchMale: 0.90, pitchFallback: 0.78, volume: 1.0, chime: [560, 740] },
-        calm:      { label: "SOFT STUDIO",     rate: 0.88, pitchMale: 0.86, pitchFallback: 0.75, volume: 0.96, chime: [392, 523] },
-        energetic: { label: "UPBEAT HOST",     rate: 1.04, pitchMale: 0.98, pitchFallback: 0.84, volume: 1.0, chime: [523, 659] },
+        professional: { label: "PROFESSIONAL", rate: 1.02, pitchMale: 0.86, pitchFallback: 0.74, volume: 1.0, chime: [440, 554] },
+        warm:         { label: "WARM",         rate: 0.94, pitchMale: 0.90, pitchFallback: 0.78, volume: 1.0, chime: [480, 600] },
+        calm:         { label: "CALM",         rate: 0.88, pitchMale: 0.82, pitchFallback: 0.72, volume: 0.96, chime: [392, 523] },
+        neutral:      { label: "NEUTRAL",      rate: 1.00, pitchMale: 0.92, pitchFallback: 0.80, volume: 1.0, chime: [460, 560] },
+        energetic:    { label: "ENERGETIC",    rate: 1.12, pitchMale: 1.00, pitchFallback: 0.86, volume: 1.0, chime: [523, 659] },
+        dramatic:     { label: "DRAMATIC",     rate: 0.90, pitchMale: 0.74, pitchFallback: 0.64, volume: 1.0, chime: [330, 440] },
+        cheerful:     { label: "CHEERFUL",     rate: 1.06, pitchMale: 0.98, pitchFallback: 0.84, volume: 1.0, chime: [560, 720] },
     };
 
     function getTone() {
         try {
-            const t = localStorage.getItem(TONE_KEY) || "jarvis";
-            return Object.hasOwn(TONE_PRESETS, t) ? t : "jarvis";
-        } catch { return "jarvis"; }
+            const t = localStorage.getItem(TONE_KEY) || "professional";
+            return Object.hasOwn(TONE_PRESETS, t) ? t : "professional";
+        } catch { return "professional"; }
     }
 
     function getTonePreset() {
@@ -414,8 +418,25 @@
         if (chk) chk.checked = on;
     }
 
+    function stopNeuralAudio() {
+        clearInterval(neuralBeatTimer);
+        neuralBeatTimer = null;
+        if (neuralAbort) {
+            try { neuralAbort.abort(); } catch { }
+            neuralAbort = null;
+        }
+        if (neuralAudio) {
+            try {
+                neuralAudio.pause();
+                neuralAudio.src = "";
+            } catch { }
+            neuralAudio = null;
+        }
+    }
+
     function stopSpeak() {
         speaking = false;
+        stopNeuralAudio();
         clearTimeout(speakWatchdog);
         clearTimeout(speakDelayTimer);
         clearTimeout(startFallback);
@@ -690,23 +711,12 @@
         }
     }
 
-    function speak(text, opts) {
-        if (!text || !isSpeakerOn() || !("speechSynthesis" in window)) {
-            if (micActive || convMode) resumeMicAfterSpeech();
+    function speakBrowserFallback(spokenText, targetLang, shouldWake) {
+        if (!("speechSynthesis" in window) || !isSpeakerOn()) {
+            finishSpeechState();
             return false;
         }
-        const shouldWake = !opts || opts.wake !== false;
-        const targetLang = (opts && opts.lang) || detectTextLang(text, resolveRecLang());
-        const spokenText = String(text).slice(0, 600);
-
         try {
-            clearTimeout(speakWatchdog);
-            clearTimeout(speakDelayTimer);
-            clearTimeout(startFallback);
-            // Pause mic BEFORE speaking so greeting/reply never echoes
-            pauseMicForSpeech();
-            speaking = true;
-
             const needsCancel = window.speechSynthesis.speaking || window.speechSynthesis.pending;
             if (needsCancel) {
                 try { window.speechSynthesis.cancel(); } catch { }
@@ -750,7 +760,6 @@
                 utter.onend = () => finishSpeechState();
                 utter.onerror = () => finishSpeechState();
 
-                // If browser fails to start synthesis quickly, never strand the microphone
                 startFallback = setTimeout(() => {
                     if (!started && speaking) {
                         try { window.speechSynthesis.cancel(); } catch { }
@@ -758,7 +767,6 @@
                     }
                 }, 1600);
 
-                // Hard watchdog: unlock mic even if Chrome leaves speechSynthesis stuck
                 const maxWaitMs = Math.max(4500, Math.min(20000, spokenText.length * 115));
                 speakWatchdog = setTimeout(() => {
                     if (speaking) {
@@ -770,7 +778,6 @@
                 window.speechSynthesis.speak(utter);
             };
 
-            // Avoid Chrome same-tick cancel()+speak() swallow bug
             if (needsCancel) speakDelayTimer = setTimeout(doSpeak, 70);
             else doSpeak();
             return true;
@@ -778,6 +785,93 @@
             finishSpeechState();
             return false;
         }
+    }
+
+    function speak(text, opts) {
+        if (!text || !isSpeakerOn()) {
+            if (micActive || convMode) resumeMicAfterSpeech();
+            return false;
+        }
+        const shouldWake = !opts || opts.wake !== false;
+        const targetLang = (opts && opts.lang) || detectTextLang(text, resolveRecLang());
+        const spokenText = String(text).slice(0, 600);
+
+        clearTimeout(speakWatchdog);
+        clearTimeout(speakDelayTimer);
+        clearTimeout(startFallback);
+        stopNeuralAudio();
+        pauseMicForSpeech();
+        speaking = true;
+        setStatus("NEURAL VOICE...", "live", 0);
+
+        // Primary: Voxora-parity Microsoft Edge Natural Male Neural MP3 via /api/tts
+        // Fallback: instant browser speechSynthesis male voice if neural TTS is offline/slow
+        if (location.protocol === "http:" || location.protocol === "https:") {
+            const ctrl = new AbortController();
+            neuralAbort = ctrl;
+            const timeoutId = setTimeout(() => ctrl.abort(), 9500);
+            fetch("/api/tts", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                signal: ctrl.signal,
+                body: JSON.stringify({
+                    text: spokenText,
+                    lang: targetLang,
+                    tone: getTone(),
+                }),
+            })
+                .then(async (r) => {
+                    clearTimeout(timeoutId);
+                    if (!speaking || ctrl.signal.aborted) return;
+                    if (!r.ok) throw new Error("tts-" + r.status);
+                    const blob = await r.blob();
+                    if (!blob.size || !speaking) throw new Error("empty-audio");
+                    const objUrl = URL.createObjectURL(blob);
+                    const audio = new Audio(objUrl);
+                    audio.volume = getTonePreset().volume;
+                    neuralAudio = audio;
+
+                    const cleanup = () => {
+                        clearInterval(neuralBeatTimer);
+                        neuralBeatTimer = null;
+                        URL.revokeObjectURL(objUrl);
+                        if (neuralAudio === audio) neuralAudio = null;
+                    };
+
+                    audio.onplay = () => {
+                        if (convMode) playConvTone("reply");
+                        setStatus("LUCAS SPEAKING (HD)...", "live", 0);
+                        if (window.NX) {
+                            if (shouldWake) NX.emit("speak", 16000, "brain");
+                            NX.emit("speak-state", { speaking: true, beat: 0.9 }, "brain");
+                        }
+                        clearInterval(neuralBeatTimer);
+                        neuralBeatTimer = setInterval(() => {
+                            if (speaking && neuralAudio && !neuralAudio.paused && window.NX) {
+                                NX.emit("speak-state", { speaking: true, beat: 0.65 + Math.random() * 0.35 }, "brain");
+                            }
+                        }, 160);
+                    };
+                    audio.onended = () => { cleanup(); finishSpeechState(); };
+                    audio.onerror = () => {
+                        cleanup();
+                        speakBrowserFallback(spokenText, targetLang, shouldWake);
+                    };
+
+                    await audio.play().catch(() => {
+                        cleanup();
+                        speakBrowserFallback(spokenText, targetLang, shouldWake);
+                    });
+                })
+                .catch(() => {
+                    clearTimeout(timeoutId);
+                    if (!speaking) return;
+                    speakBrowserFallback(spokenText, targetLang, shouldWake);
+                });
+            return true;
+        }
+
+        return speakBrowserFallback(spokenText, targetLang, shouldWake);
     }
 
     /* ---------- Speech-Based Command Router (Zero-Latency + Any-Lang AI) ---------- */
