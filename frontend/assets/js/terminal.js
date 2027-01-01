@@ -47,7 +47,9 @@ const HOST = "user";
     /* ---------- render helpers ---------- */
 
     function scrollTerminal() {
-        terminalView.scrollTop = terminalView.scrollHeight;
+        requestAnimationFrame(() => {
+            terminalView.scrollTop = terminalView.scrollHeight;
+        });
     }
 
     function tab() {
@@ -92,7 +94,7 @@ const HOST = "user";
             output.appendChild(el);
         });
 
-        while (output.children.length > 220) {
+        while (output.children.length > 600) {
             output.firstElementChild.remove();
         }
 
@@ -117,7 +119,7 @@ const HOST = "user";
 
         t.lines.push({ text, type });
 
-        while (t.lines.length > 240) {
+        while (t.lines.length > 600) {
             t.lines.shift();
         }
 
