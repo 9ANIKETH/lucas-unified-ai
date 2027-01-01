@@ -12,5 +12,6 @@ earth-engine/dist/
 node_modules/
 k8s/secret.yaml
 check.mp4
+demo.mp4
 *.log
 .DS_Store
