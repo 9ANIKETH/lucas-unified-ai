@@ -264,6 +264,42 @@ function sanitizeHistory(raw) {
     }));
 }
 
+const VOXORA_TTS_URL = (process.env.VOXORA_TTS_URL || 'https://voxora.deyaniketh320.workers.dev/api/synthesize').trim();
+
+const NEURAL_MALE_BY_LANG = {
+  'en-IN': 'en-IN-PrabhatNeural',
+  'bn-IN': 'bn-IN-BashkarNeural',
+  'bn-BD': 'bn-BD-PradeepNeural',
+  'hi-IN': 'hi-IN-MadhurNeural',
+  'gu-IN': 'gu-IN-NiranjanNeural',
+  'kn-IN': 'kn-IN-GaganNeural',
+  'ml-IN': 'ml-IN-MidhunNeural',
+  'mr-IN': 'mr-IN-ManoharNeural',
+  'ta-IN': 'ta-IN-ValluvarNeural',
+  'te-IN': 'te-IN-MohanNeural',
+  'ur-IN': 'ur-IN-SalmanNeural',
+  'pa-IN': 'hi-IN-MadhurNeural',
+  'or-IN': 'bn-IN-BashkarNeural',
+  'as-IN': 'bn-IN-BashkarNeural',
+  'en-US': 'en-US-AndrewNeural',
+  'en-GB': 'en-GB-RyanNeural',
+  'es-ES': 'es-ES-AlvaroNeural',
+  'fr-FR': 'fr-FR-HenriNeural',
+  'de-DE': 'de-DE-ConradNeural',
+  'ja-JP': 'ja-JP-KeitaNeural',
+  'ar-SA': 'ar-SA-HamedNeural',
+};
+
+const NEURAL_TONES = {
+  neutral:      { rate: '0%',   pitch: '0Hz' },
+  calm:         { rate: '-12%', pitch: '-15Hz' },
+  warm:         { rate: '-6%',  pitch: '-5Hz' },
+  professional: { rate: '+2%',  pitch: '-8Hz' },
+  energetic:    { rate: '+14%', pitch: '+18Hz' },
+  dramatic:     { rate: '-10%', pitch: '-22Hz' },
+  cheerful:     { rate: '+8%',  pitch: '+12Hz' },
+};
+
 const ALLOWED_AUDIO_MIME = new Set([
   'audio/webm', 'audio/ogg', 'audio/mp4', 'audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/mp3', 'audio/aac', 'audio/x-m4a'
 ]);
@@ -756,6 +792,63 @@ const server = http.createServer(async (req, res) => {
           ok: false,
           error: isTimeout ? 'AI request timed out.' : 'AI request failed.',
         });
+      }
+      return;
+    }
+
+    if (pathname === '/api/tts') {
+      if (req.method !== 'POST') return sendJson(req, res, 405, { ok: false, error: 'Method not allowed.' });
+      if (!isSameOriginAllowed(req)) return sendJson(req, res, 403, { ok: false, error: 'Cross-origin request blocked.' });
+      if (!checkRateLimit(clientIp(req), res)) {
+        return sendJson(req, res, 429, { ok: false, error: 'Rate limit exceeded.' });
+      }
+      try {
+        const body = await readJsonBody(req, 16 * 1024);
+        const text = String(body?.text || '').trim().slice(0, 800);
+        if (!text) return sendJson(req, res, 400, { ok: false, error: 'Text is empty.' });
+
+        const reqLang = String(body?.lang || 'en-IN').trim();
+        const base = reqLang.split('-')[0].toLowerCase();
+        const matchedLocale = Object.keys(NEURAL_MALE_BY_LANG).find((k) => k.toLowerCase() === reqLang.toLowerCase())
+          || Object.keys(NEURAL_MALE_BY_LANG).find((k) => k.split('-')[0].toLowerCase() === base)
+          || 'en-IN';
+        const voiceId = NEURAL_MALE_BY_LANG[matchedLocale];
+        const toneKey = Object.hasOwn(NEURAL_TONES, String(body?.tone || '').toLowerCase())
+          ? String(body.tone).toLowerCase()
+          : 'professional';
+        const toneCfg = NEURAL_TONES[toneKey];
+
+        const r = await fetch(VOXORA_TTS_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(12_000),
+          body: JSON.stringify({
+            text,
+            voice: voiceId,
+            voiceId,
+            locale: matchedLocale,
+            tone: toneKey,
+            rate: toneCfg.rate,
+            pitch: toneCfg.pitch,
+            nlp: true,
+          }),
+        });
+        if (!r.ok) return sendJson(req, res, 502, { ok: false, error: `Neural TTS upstream error (${r.status})` });
+        const mp3 = Buffer.from(await r.arrayBuffer());
+        if (!mp3.length) return sendJson(req, res, 502, { ok: false, error: 'Empty TTS audio' });
+
+        applySecurityHeaders(res);
+        res.writeHead(200, {
+          'Content-Type': 'audio/mpeg',
+          'Content-Length': mp3.length,
+          'Cache-Control': 'no-store',
+          'X-Lucas-Voice': voiceId,
+          'X-Lucas-Tone': toneKey,
+        });
+        res.end(mp3);
+      } catch (err) {
+        const isTimeout = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
+        sendJson(req, res, isTimeout ? 504 : 502, { ok: false, error: isTimeout ? 'Neural TTS timeout' : 'Neural TTS failed' });
       }
       return;
     }
