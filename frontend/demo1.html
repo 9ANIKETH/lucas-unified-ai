@@ -3,234 +3,184 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>LUCAS — Demo 02: Tactical Carbon Command</title>
+<title>LUCAS — Demo 02: Mission Control Console</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Syne:wght@600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #08090b;
-    --panel: #0d1014;
-    --line: #1d242c;
-    --hi: #e8eef2;
-    --dim: #6f7d8c;
-    --acc: #f59e0b;
-    --sec: #22d3ee;
+    --bg: #080a0d;
+    --panel: #0d1015;
+    --border: #1e242c;
+    --text: #dce2e8;
+    --muted: #6f7985;
+    --sig: #d9a036;
+    --ok: #2fb87e;
+    --blue: #4e8df5;
   }
-  [data-t="cyan"] { --acc: #22d3ee; --sec: #818cf8; }
-  [data-t="emerald"] { --acc: #10b981; --sec: #fbbf24; }
-  [data-t="red"] { --acc: #f43f5e; --sec: #fb923c; }
-
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { height: 100%; background: var(--bg); color: var(--hi); font-family: 'IBM Plex Mono', monospace; overflow-x: hidden; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: 'IBM Plex Sans', sans-serif; font-size: 12px; overflow: hidden; }
+  .mono { font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
 
-  /* Matte carbon micro-grid */
-  body::before {
-    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
-    background-image:
-      linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
-    background-size: 32px 32px;
+  .shell { display: grid; grid-template-rows: 40px 1fr 24px; height: 100dvh; }
+
+  /* Instrument Top Bar */
+  .bar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; background: #06080a; border-bottom: 1px solid var(--border); gap: 12px;
+  }
+  .bar-l { display: flex; align-items: center; gap: 14px; }
+  .sys-id { font-weight: 600; letter-spacing: .12em; font-size: 11px; color: var(--text); white-space: nowrap; }
+  .sys-id b { color: var(--sig); }
+  .tabs { display: flex; gap: 2px; }
+  .tabs a {
+    text-decoration: none; color: var(--muted); font-size: 10px; letter-spacing: .08em;
+    padding: 5px 10px; border: 1px solid transparent; text-transform: uppercase; white-space: nowrap;
+  }
+  .tabs a.active { color: var(--text); border-color: var(--border); background: var(--panel); }
+  .tabs a:hover { color: var(--text); }
+  .bar-r { display: flex; gap: 16px; font-size: 10px; color: var(--muted); white-space: nowrap; }
+  .bar-r b { color: var(--text); font-weight: 500; }
+
+  /* Strict Zero-Radius Grid */
+  .grid {
+    display: grid; min-height: 0;
+    grid-template-columns: 1.15fr 1fr 340px;
+    gap: 1px; background: var(--border);
+  }
+  .cell { background: var(--panel); display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  .chead {
+    height: 30px; flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px; background: #090b0f; border-bottom: 1px solid var(--border);
+    font-size: 10px; letter-spacing: .12em; color: var(--muted); text-transform: uppercase;
+  }
+  .chead span:first-child { color: var(--text); }
+  .ok { color: var(--ok); }
+  .sig { color: var(--sig); }
+
+  .full-frame { flex: 1; width: 100%; border: 0; min-height: 0; background: #040608; }
+  .mid-split { display: grid; grid-template-rows: 1fr 220px; gap: 1px; background: var(--border); min-height: 0; }
+  .log-box { flex: 1; overflow-y: auto; padding: 6px 10px; font-size: 10.5px; line-height: 1.7; background: #07090c; }
+  .log-line { display: grid; grid-template-columns: 78px 46px 1fr 48px; gap: 8px; border-bottom: 1px solid rgba(255,255,255,0.03); }
+  .log-line .t { color: var(--muted); }
+  .log-line .p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .comms { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; background: #080a0d; }
+  .entry { border-left: 2px solid var(--border); padding: 6px 10px; font-size: 11.5px; line-height: 1.5; background: rgba(255,255,255,0.02); }
+  .entry.u { border-left-color: var(--blue); }
+  .entry.a { border-left-color: var(--sig); }
+  .entry .hdr { font-size: 9.5px; letter-spacing: .1em; color: var(--muted); margin-bottom: 2px; }
+  .cmd-bar { display: flex; border-top: 1px solid var(--border); background: #06080a; }
+  .cmd-bar input { flex: 1; background: transparent; border: 0; color: var(--text); font: inherit; font-size: 11.5px; padding: 10px; outline: none; }
+  .cmd-bar button { border: 0; border-left: 1px solid var(--border); background: #12161d; color: var(--sig); font: inherit; font-size: 10px; letter-spacing: .12em; padding: 0 14px; cursor: pointer; }
+  .cmd-bar button:hover { background: var(--sig); color: #06080a; }
+
+  .status-strip {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; background: #06080a; border-top: 1px solid var(--border);
+    font-size: 10px; color: var(--muted); letter-spacing: .06em;
   }
 
-  .demo-bar {
-    position: sticky; top: 0; z-index: 50;
-    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
-    padding: 9px 18px; background: #060709; border-bottom: 1px solid var(--line);
+  @media (max-width: 1080px) {
+    html, body { overflow: auto; }
+    .shell { height: auto; min-height: 100dvh; }
+    .grid { grid-template-columns: 1fr; }
+    .full-frame { min-height: 300px; }
+    .bar { flex-wrap: wrap; height: auto; padding: 6px 10px; }
   }
-  .nav { display: flex; gap: 6px; flex-wrap: wrap; }
-  .nav a, .tbtn {
-    text-decoration: none; color: var(--dim); font-size: 10px; letter-spacing: .12em;
-    padding: 5px 11px; border: 1px solid var(--line); background: transparent; cursor: pointer;
-    clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
-  }
-  .nav a.active, .nav a:hover, .tbtn:hover { color: var(--hi); border-color: var(--acc); background: color-mix(in srgb, var(--acc) 12%, transparent); }
-
-  .deck {
-    position: relative; z-index: 2; max-width: 1460px; margin: 0 auto; padding: 14px;
-    display: grid; gap: 12px;
-    grid-template-columns: 320px minmax(0, 1fr) 360px;
-    min-height: calc(100vh - 50px);
-  }
-
-  /* Chamfered tactical module */
-  .mod {
-    position: relative; background: linear-gradient(180deg, rgba(255,255,255,0.025), transparent 22%), var(--panel);
-    border: 1px solid var(--line);
-    clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
-    display: flex; flex-direction: column; overflow: hidden;
-  }
-  .mod-head {
-    display: flex; justify-content: space-between; align-items: center;
-    padding: 9px 14px; border-bottom: 1px solid var(--line);
-    font-size: 10px; letter-spacing: .16em; color: var(--dim); background: rgba(0,0,0,0.38);
-  }
-  .mod-head b { color: var(--acc); font-weight: 600; }
-  .mod-body { padding: 14px; flex: 1; }
-
-  .hero-title { font-family: 'Syne', sans-serif; font-size: clamp(26px, 3vw, 38px); letter-spacing: .14em; }
-  .tag { display: inline-block; padding: 3px 8px; font-size: 9px; letter-spacing: .16em; color: #08090b; background: var(--acc); font-weight: 600; }
-
-  /* Live radar sweep */
-  .radar-box {
-    position: relative; height: 240px; border: 1px solid var(--line); background: #06080b;
-    display: grid; place-items: center; overflow: hidden; margin-bottom: 12px;
-  }
-  .radar-ring { position: absolute; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--acc) 22%, transparent); }
-  .radar-sweep {
-    position: absolute; width: 200px; height: 200px; border-radius: 50%;
-    background: conic-gradient(from 0deg, color-mix(in srgb, var(--acc) 36%, transparent) 0deg, transparent 70deg, transparent 360deg);
-    animation: sweep 4.2s linear infinite;
-  }
-  @keyframes sweep { to { transform: rotate(360deg); } }
-  .blip { position: absolute; width: 6px; height: 6px; background: var(--sec); box-shadow: 0 0 10px var(--sec); animation: blink 2s infinite; }
-  @keyframes blink { 50% { opacity: .25; } }
-
-  /* Telemetry rows */
-  .trow { display: flex; justify-content: space-between; font-size: 11px; padding: 7px 0; border-bottom: 1px dashed rgba(255,255,255,0.06); }
-  .trow span:first-child { color: var(--dim); }
-
-  /* Center command canvas */
-  .center-stack { display: grid; gap: 12px; grid-template-rows: auto 1fr 160px; }
-  .cmd-banner { padding: 16px 20px; flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-  .wave-stage { position: relative; min-height: 290px; background: #050709; display: grid; place-items: center; }
-  #tacticalWave { width: 100%; height: 100%; position: absolute; inset: 0; }
-  .cross { position: relative; z-index: 2; text-align: center; pointer-events: none; }
-  .cross .big { font-family: 'Syne', sans-serif; font-size: clamp(22px, 2.8vw, 34px); letter-spacing: .24em; }
-  .action-btn {
-    padding: 9px 18px; border: 1px solid var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent);
-    color: var(--acc); font: inherit; font-size: 10px; letter-spacing: .16em; cursor: pointer;
-    clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
-  }
-  .action-btn:hover { background: var(--acc); color: #08090b; }
-
-  .log-line { font-size: 10.5px; color: var(--dim); padding: 3px 0; }
-  .log-line em { color: var(--sec); font-style: normal; }
-  .log-line strong { color: var(--acc); }
-
-  .term-feed { display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; margin-bottom: 12px; }
-  .bubble { padding: 10px 12px; border-left: 2px solid var(--acc); background: rgba(255,255,255,0.03); font-size: 11.5px; line-height: 1.6; }
-  .bubble.user { border-left-color: var(--sec); }
-  .cmd-in { width: 100%; background: #050709; border: 1px solid var(--line); color: var(--hi); font: inherit; font-size: 11.5px; padding: 10px; outline: none; }
-  .cmd-in:focus { border-color: var(--acc); }
-
-  @media (max-width: 1080px) { .deck { grid-template-columns: 1fr; } }
-  @media (prefers-reduced-motion: reduce) { .radar-sweep, .blip { animation: none !important; } }
 </style>
 </head>
 <body>
-<nav class="demo-bar">
-  <div class="nav">
-    <a href="demo.html">DEMO 1 · SPATIAL GLASS</a>
-    <a class="active" href="demo1.html">DEMO 2 · TACTICAL CARBON</a>
-    <a href="demo2.html">DEMO 3 · KINETIC PRISM</a>
-    <a href="index.html">LIVE APP</a>
-  </div>
-  <div class="nav">
-    <button class="tbtn" data-t="">AMBER</button>
-    <button class="tbtn" data-t="cyan">CYAN</button>
-    <button class="tbtn" data-t="emerald">EMERALD</button>
-    <button class="tbtn" data-t="red">RED</button>
-  </div>
-</nav>
-
-<main class="deck">
-  <aside class="mod">
-    <div class="mod-head"><span><b>01</b> / RADAR UPLINK</span><span>LIVE</span></div>
-    <div class="mod-body">
-      <div class="radar-box">
-        <div class="radar-ring" style="width:190px;height:190px"></div>
-        <div class="radar-ring" style="width:130px;height:130px"></div>
-        <div class="radar-ring" style="width:70px;height:70px"></div>
-        <div class="radar-sweep"></div>
-        <div class="blip" style="top:34%;left:62%"></div>
-        <div class="blip" style="top:64%;left:38%;animation-delay:.7s"></div>
-        <div class="blip" style="top:52%;left:72%;animation-delay:1.2s"></div>
-      </div>
-      <div class="trow"><span>OSINT PROVIDERS</span><b>41 LIVE</b></div>
-      <div class="trow"><span>EARTH LAYERS</span><b>39 ACTIVE</b></div>
-      <div class="trow"><span>VOICE ENGINE</span><b>NEURAL MP3</b></div>
-      <div class="trow"><span>DEFAULT ACTOR</span><b>BASHKAR (BN)</b></div>
-      <div class="trow"><span>SECURITY</span><b>CSRF + LIMIT</b></div>
-      <div class="trow"><span>GPU ADAPTER</span><b>AUTO WEBGL2</b></div>
+<div class="shell">
+  <header class="bar mono">
+    <div class="bar-l">
+      <div class="sys-id"><b>■</b> LUCAS // MISSION CONTROL</div>
+      <nav class="tabs">
+        <a href="demo.html">01 Workspace</a>
+        <a class="active" href="demo1.html">02 Mission Control</a>
+        <a href="demo2.html">03 Data Terminal</a>
+        <a href="index.html">Live App</a>
+      </nav>
     </div>
-  </aside>
+    <div class="bar-r">
+      <span>APIS: <b id="mApi">—</b></span>
+      <span>MEM: <b id="mMem">—</b></span>
+      <span>UTC: <b id="mUtc">—</b></span>
+      <span class="ok" id="mState">● NOMINAL</span>
+    </div>
+  </header>
 
-  <section class="center-stack">
-    <header class="mod cmd-banner">
-      <div>
-        <span class="tag">TACTICAL CARBON · v4.1.0</span>
-        <div class="hero-title">LUCAS OPS</div>
-      </div>
-      <button class="action-btn" id="armBtn">ARM VOICE WAVE</button>
-    </header>
+  <main class="grid">
+    <section class="cell">
+      <div class="chead"><span>01 / Geospatial Viewport</span><span class="sig">LIVE 3D</span></div>
+      <iframe class="full-frame" src="/earth/?embed=1" title="Mission Control 3D Earth"></iframe>
+    </section>
 
-    <div class="mod wave-stage">
-      <canvas id="tacticalWave"></canvas>
-      <div class="cross">
-        <div class="big" id="tacLabel">STANDBY</div>
-        <div style="font-size:10px;letter-spacing:.26em;color:var(--dim);margin-top:6px">PRECISION COMMAND INSTRUMENT</div>
-      </div>
+    <div class="mid-split">
+      <section class="cell">
+        <div class="chead"><span>02 / Neural Core Feed</span><span>WEBGL2</span></div>
+        <iframe class="full-frame" src="/ai.html" title="Mission Control AI Core"></iframe>
+      </section>
+      <section class="cell">
+        <div class="chead"><span>03 / Telemetry Stream</span><span id="mCount">0</span></div>
+        <div class="log-box mono" id="mLogs"></div>
+      </section>
     </div>
 
-    <div class="mod">
-      <div class="mod-head"><span><b>02</b> / EVENT TELEMETRY</span><span>STREAM</span></div>
-      <div class="mod-body">
-        <div class="log-line"><em>[200]</em> GET /api/layer-counts · <strong>41 providers online</strong></div>
-        <div class="log-line"><em>[200]</em> POST /api/tts · bn-IN-BashkarNeural · 16.9 KB MP3</div>
-        <div class="log-line"><em>[200]</em> GET /api/health?ka=1 · 10s keep-alive active</div>
+    <aside class="cell">
+      <div class="chead"><span>04 / Operator Comms</span><span class="ok">GEMINI + NEURAL TTS</span></div>
+      <div class="comms" id="comms">
+        <div class="entry a">
+          <div class="hdr mono">LUCAS · READY</div>
+          Direct console link established. Enter a command or speak in Bengali, Hindi, or English.
+        </div>
       </div>
-    </div>
-  </section>
+      <div class="cmd-bar mono">
+        <input id="cIn" placeholder="ENTER COMMAND / MESSAGE...">
+        <button id="cSend">EXEC</button>
+      </div>
+    </aside>
+  </main>
 
-  <aside class="mod">
-    <div class="mod-head"><span><b>03</b> / COMMS TERMINAL</span><span>CHAT ON</span></div>
-    <div class="mod-body" style="display:flex;flex-direction:column;">
-      <div class="term-feed" id="tf">
-        <div class="bubble user">kolkata dekhao thermal mode e</div>
-        <div class="bubble">কলকাতাকে থার্মাল (FLIR) মোডে নিয়ে যাচ্ছি — এখনই দেখতে পাবেন।</div>
-      </div>
-      <input class="cmd-in" id="tin" placeholder="TYPE OR SPEAK COMMAND..." style="margin-top:auto">
-    </div>
-  </aside>
-</main>
+  <footer class="status-strip mono">
+    <span>LUCAS UNIFIED v4.1.0 · SINGLE-SERVER ARCHITECTURE</span>
+    <span>DEVELOPER: ANIKETH DEY · SECURITY: CSRF + RATE LIMIT</span>
+  </footer>
+</div>
 
 <script>
-  document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
-    if (b.dataset.t) document.documentElement.dataset.t = b.dataset.t;
-    else delete document.documentElement.dataset.t;
-  });
-  let armed = false, tt = 0;
-  document.getElementById('armBtn').onclick = e => {
-    armed = !armed;
-    e.target.textContent = armed ? 'DISARM WAVE' : 'ARM VOICE WAVE';
-    document.getElementById('tacLabel').textContent = armed ? 'TRANSMITTING' : 'STANDBY';
-  };
-  document.getElementById('tin').onkeydown = e => {
-    if (e.key !== 'Enter') return;
-    const v = e.target.value.trim(); if (!v) return;
-    const tf = document.getElementById('tf');
-    tf.innerHTML += `<div class="bubble user">${v.replace(/</g,'&lt;')}</div><div class="bubble">কমান্ড রিসিভড। এই ট্যাকটিক্যাল ডিজাইনটা পছন্দ হলে বলো, মেইন UI করে দেব।</div>`;
-    e.target.value = ''; tf.scrollTop = tf.scrollHeight;
-  };
-  const cv = document.getElementById('tacticalWave'), ctx = cv.getContext('2d');
-  function rs() { const d = Math.min(devicePixelRatio||1,2); cv.width = cv.offsetWidth*d; cv.height = cv.offsetHeight*d; ctx.setTransform(d,0,0,d,0,0); }
-  window.addEventListener('resize', rs); rs();
-  (function loop() {
-    tt += armed ? 0.08 : 0.025;
-    const w = cv.offsetWidth, h = cv.offsetHeight, mid = h / 2;
-    const acc = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#f59e0b';
-    const sec = getComputedStyle(document.documentElement).getPropertyValue('--sec').trim() || '#22d3ee';
-    ctx.clearRect(0, 0, w, h);
-    const bars = 48, gap = w / bars;
-    for (let i = 0; i < bars; i++) {
-      const env = Math.sin((i / bars) * Math.PI);
-      const amp = (armed ? 90 : 18) * env * (0.35 + 0.65 * Math.abs(Math.sin(tt * 1.8 + i * 0.35)));
-      ctx.fillStyle = i % 3 === 0 ? sec : acc;
-      ctx.globalAlpha = armed ? 0.78 : 0.32;
-      ctx.fillRect(i * gap + gap * 0.25, mid - amp / 2, Math.max(2, gap * 0.42), amp);
+  setInterval(() => {
+    document.getElementById('mUtc').textContent = new Date().toISOString().slice(11, 19);
+  }, 1000);
+  async function tick() {
+    try {
+      const [h, l] = await Promise.all([fetch('/api/health').then(r=>r.json()), fetch('/api/logs').then(r=>r.json())]);
+      document.getElementById('mApi').textContent = (h.earthProviders ?? 0);
+      document.getElementById('mMem').textContent = (l.rssMB ?? 0) + 'MB';
+      const ev = (l.events || []).slice(0, 16);
+      document.getElementById('mCount').textContent = ev.length + ' PKT';
+      document.getElementById('mLogs').innerHTML = ev.map(e =>
+        `<div class="log-line"><span class="t">${e.time.slice(0,8)}</span><span>${e.tag}</span><span class="p">${e.method} ${e.path}</span><span class="${e.status<400?'ok':'sig'}">${e.status}</span></div>`
+      ).join('');
+    } catch { document.getElementById('mState').textContent = '● OFFLINE'; }
+  }
+  tick(); setInterval(tick, 3500);
+  async function exec() {
+    const inp = document.getElementById('cIn'); const msg = inp.value.trim(); if (!msg) return;
+    inp.value = '';
+    const box = document.getElementById('comms');
+    box.insertAdjacentHTML('beforeend', `<div class="entry u"><div class="hdr mono">OPERATOR</div>${msg.replace(/</g,'&lt;')}</div>`);
+    box.scrollTop = box.scrollHeight;
+    const r = await fetch('/api/ai/chat', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ message: msg }) });
+    const d = await r.json();
+    box.insertAdjacentHTML('beforeend', `<div class="entry a"><div class="hdr mono">LUCAS · ${d.lang||'ai'}</div>${(d.reply||d.error||'—').replace(/</g,'&lt;')}</div>`);
+    box.scrollTop = box.scrollHeight;
+    if (d.ok && d.reply) {
+      const t = await fetch('/api/tts', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ text: d.reply, lang: d.lang||'en-IN', tone:'professional' }) });
+      if (t.ok) new Audio(URL.createObjectURL(await t.blob())).play().catch(()=>{});
     }
-    requestAnimationFrame(loop);
-  })();
+  }
+  document.getElementById('cSend').onclick = exec;
+  document.getElementById('cIn').onkeydown = e => { if (e.key === 'Enter') exec(); };
 </script>
 </body>
 </html>
