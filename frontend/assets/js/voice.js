@@ -40,6 +40,18 @@
     let startFallback = null;
     let micPrimed = false;
     let cachedVoices = [];
+    let networkErrorCount = 0;
+    let usingServerVad = false;
+    let vadStream = null;
+    let vadCtx = null;
+    let vadAnalyser = null;
+    let vadTimer = null;
+    let vadRecorder = null;
+    let vadChunks = [];
+    let vadSpeaking = false;
+    let vadSpeechStart = 0;
+    let vadLastLoud = 0;
+    let vadBusyUpload = false;
 
     function logVoiceToPanel(text, tone) {
         if (window.NX) NX.emit("voice-info", { text, tone: tone || "muted" }, "terminal");
@@ -360,10 +372,183 @@
         setSpeaker(!isSpeakerOn());
     }
 
+    function pickRecMimeType() {
+        if (typeof MediaRecorder === "undefined") return "";
+        const cands = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
+        return cands.find((m) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || "";
+    }
+
+    function blobToBase64(blob) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => {
+                const s = String(reader.result || "");
+                const idx = s.indexOf(",");
+                resolve(idx >= 0 ? s.slice(idx + 1) : s);
+            };
+            reader.onerror = reject;
+            reader.readAsDataURL(blob);
+        });
+    }
+
+    function stopVadRecorder() {
+        clearInterval(vadTimer);
+        vadTimer = null;
+        vadSpeaking = false;
+        vadBusyUpload = false;
+        if (vadRecorder) {
+            try {
+                vadRecorder.onstop = null;
+                vadRecorder.ondataavailable = null;
+                if (vadRecorder.state !== "inactive") vadRecorder.stop();
+            } catch { }
+            vadRecorder = null;
+        }
+        vadChunks = [];
+        if (vadStream) {
+            try { vadStream.getTracks().forEach((t) => t.stop()); } catch { }
+            vadStream = null;
+        }
+        if (vadCtx) {
+            try { vadCtx.close(); } catch { }
+            vadCtx = null;
+        }
+        vadAnalyser = null;
+    }
+
+    async function startVadRecorder() {
+        if (vadTimer || (!micActive && !convMode)) return;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+            setStatus("MIC UNSUPPORTED", "warn", 3200);
+            logVoiceToPanel("[ WARN ] Audio recording not supported in this browser.", "warning");
+            return;
+        }
+        usingServerVad = true;
+        if (recognition) {
+            try {
+                recognition.onstart = null;
+                recognition.onresult = null;
+                recognition.onerror = null;
+                recognition.onend = null;
+                recognition.abort();
+            } catch { }
+            recognition = null;
+        }
+        recRunning = false;
+
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+            });
+            if (!micActive && !convMode) {
+                stream.getTracks().forEach((t) => t.stop());
+                return;
+            }
+            vadStream = stream;
+            const AC = window.AudioContext || window.webkitAudioContext;
+            vadCtx = new AC();
+            const src = vadCtx.createMediaStreamSource(stream);
+            vadAnalyser = vadCtx.createAnalyser();
+            vadAnalyser.fftSize = 512;
+            src.connect(vadAnalyser);
+
+            const mimeType = pickRecMimeType();
+            const buf = new Uint8Array(vadAnalyser.fftSize);
+            setStatus("CONV · HD MIC LIVE", "live", 0);
+            if (window.NX) NX.emit("voice-state", { listening: true }, "terminal");
+
+            vadTimer = setInterval(() => {
+                if ((!micActive && !convMode) || !vadAnalyser) return;
+                if (speaking || pausedForSpeech || vadBusyUpload) return;
+
+                vadAnalyser.getByteTimeDomainData(buf);
+                let sum = 0;
+                for (let i = 0; i < buf.length; i++) {
+                    const v = (buf[i] - 128) / 128;
+                    sum += v * v;
+                }
+                const rms = Math.sqrt(sum / buf.length);
+                const now = Date.now();
+
+                if (!vadSpeaking) {
+                    if (rms > 0.022) {
+                        vadSpeaking = true;
+                        vadSpeechStart = now;
+                        vadLastLoud = now;
+                        vadChunks = [];
+                        try {
+                            vadRecorder = mimeType ? new MediaRecorder(vadStream, { mimeType }) : new MediaRecorder(vadStream);
+                            vadRecorder.ondataavailable = (ev) => {
+                                if (ev.data && ev.data.size > 0) vadChunks.push(ev.data);
+                            };
+                            vadRecorder.onstop = async () => {
+                                const dur = Date.now() - vadSpeechStart;
+                                const chunks = vadChunks.slice();
+                                vadChunks = [];
+                                const recMime = (vadRecorder && vadRecorder.mimeType) || mimeType || "audio/webm";
+                                if (!micActive && !convMode) return;
+                                const blob = new Blob(chunks, { type: recMime });
+                                if (dur < 380 || blob.size < 1600) {
+                                    setStatus("CONV · HD MIC LIVE", "live", 0);
+                                    return;
+                                }
+                                vadBusyUpload = true;
+                                setStatus("ANALYZING VOICE...", "live", 0);
+                                if (window.NX) NX.emit("voice-interim", { text: "" }, "terminal");
+                                try {
+                                    const b64 = await blobToBase64(blob);
+                                    if (window.NXAI && typeof window.NXAI.askVoiceAudio === "function") {
+                                        window.NXAI.askVoiceAudio(b64, recMime, { detectedLang: resolveRecLang() });
+                                    }
+                                } catch {
+                                    vadBusyUpload = false;
+                                } finally {
+                                    setTimeout(() => { vadBusyUpload = false; }, 1200);
+                                }
+                            };
+                            vadRecorder.start(200);
+                            setStatus("HEARING YOU...", "live", 0);
+                            if (window.NX) NX.emit("voice-interim", { text: "Listening to your voice..." }, "terminal");
+                        } catch {
+                            vadSpeaking = false;
+                        }
+                    }
+                } else {
+                    if (rms > 0.016) vadLastLoud = now;
+                    const silentFor = now - vadLastLoud;
+                    const totalDur = now - vadSpeechStart;
+                    if (silentFor > 1100 || totalDur > 12000) {
+                        vadSpeaking = false;
+                        try {
+                            if (vadRecorder && vadRecorder.state !== "inactive") vadRecorder.stop();
+                        } catch { }
+                    }
+                }
+            }, 60);
+        } catch (err) {
+            usingServerVad = false;
+            setStatus("MIC ERROR", "warn", 3200);
+            logVoiceToPanel("[ WARN ] Could not access microphone: " + String((err && err.message) || "denied"), "warning");
+        }
+    }
+
+    function switchToServerVad(reason) {
+        if (usingServerVad) return;
+        logVoiceToPanel(`[ VOICE ] ${reason} — switching to HD Server Audio Listening (works in every browser & language).`, "success");
+        startVadRecorder();
+    }
+
     function safeStartRecognition(recreate) {
+        if (usingServerVad) {
+            if (!vadTimer && (micActive || convMode)) startVadRecorder();
+            return;
+        }
         if ((!micActive && !convMode) || micError || speaking || pausedForSpeech) return;
         if (recRunning && !recreate) return;
-        if (!SpeechRec) return;
+        if (!SpeechRec) {
+            switchToServerVad("Browser SpeechRecognition unavailable");
+            return;
+        }
 
         if (recreate || !recognition) {
             if (recognition) {
@@ -731,9 +916,14 @@
             } else if (err === "no-speech" || err === "aborted") {
                 // expected quiet pause or speech pause
             } else if (err === "network") {
-                setStatus("MIC RECONNECTING...", "warn", 1800);
-                clearTimeout(restartTimer);
-                restartTimer = setTimeout(() => safeStartRecognition(true), 850);
+                networkErrorCount++;
+                if (networkErrorCount >= 2) {
+                    switchToServerVad("Browser speech cloud unreachable");
+                } else {
+                    setStatus("MIC RECONNECTING...", "warn", 1200);
+                    clearTimeout(restartTimer);
+                    restartTimer = setTimeout(() => safeStartRecognition(true), 500);
+                }
             } else {
                 setStatus("MIC ERR: " + String(err || "fail").toUpperCase(), "warn", 2400);
             }
@@ -771,10 +961,14 @@
         micActive = false;
         convMode = false;
         pausedForSpeech = false;
+        networkErrorCount = 0;
+        usingServerVad = false;
         clearTimeout(resumeTimer);
         clearTimeout(restartTimer);
         clearTimeout(speakWatchdog);
         clearTimeout(startFallback);
+        clearTimeout(speakDelayTimer);
+        stopVadRecorder();
         if (recognition) {
             try { recognition.abort(); } catch { }
         }
@@ -794,9 +988,10 @@
     }
 
     async function startConversation() {
-        if (!SpeechRec) {
+        const canRecord = Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && typeof MediaRecorder !== "undefined");
+        if (!SpeechRec && !canRecord) {
             setStatus("MIC UNSUPPORTED", "warn", 3200);
-            logVoiceToPanel("[ WARN ] SpeechRecognition not supported in this browser. Use Chrome or Edge.", "warning");
+            logVoiceToPanel("[ WARN ] Microphone speech not supported in this browser. Use Chrome or Edge.", "warning");
             if (window.NXAUDIO) NXAUDIO.play("denied");
             return;
         }
@@ -805,6 +1000,7 @@
         if (!ok) return;
 
         micError = false;
+        networkErrorCount = 0;
         micActive = true;
         convMode = true;
         pausedForSpeech = false;
@@ -815,6 +1011,9 @@
         if (window.NX) {
             NX.emit("ai-work", { cmd: "CONVERSATION", duration: 18000 }, "brain");
             NX.emit("voice-state", { listening: true }, "terminal");
+        }
+        if (!SpeechRec) {
+            usingServerVad = true;
         }
         const curLang = getLang();
         const greet = curLang.startsWith("bn")
@@ -896,6 +1095,10 @@
         isMicOn: () => micActive,
         isConvOn: () => convMode,
         isSpeakerOn,
+        resumeAfterQuiet: () => {
+            vadBusyUpload = false;
+            if (micActive || convMode) setStatus(usingServerVad ? "CONV · HD MIC LIVE" : "CONV · SPEAK NOW", "live", 0);
+        },
         syncSpeaker: renderSpeakerUI
     };
 })();
