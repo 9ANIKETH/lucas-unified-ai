@@ -12,6 +12,7 @@
 
     const LANG_KEY = "nexus3.voiceLang";
     const VOICE_KEY = "nexus3.maleVoiceName";
+    const TONE_KEY = "nexus3.voiceTone";
     const $ = (id) => document.getElementById(id);
 
     const micBtn = $("micButton");
@@ -23,6 +24,8 @@
     const statusEl = $("voiceStatus");
     const langSelect = $("setVoiceLang");
     const voiceSelect = $("setMaleVoice");
+    const toneSelect = $("setVoiceTone");
+    const toneTestBtn = $("testVoiceTone");
 
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition || null;
     let recognition = null;
@@ -89,13 +92,58 @@
     }
     let toneCtx = null;
 
-    // Default warm, calm Indian male baritone tone for Conversation Mode
-    const DEFAULT_TONE = {
-        rate: 0.94,
-        pitchMale: 0.84,
-        pitchFallback: 0.72,
-        volume: 1.0
+    // Multi-tone smooth Indian male voice generator presets
+    const TONE_PRESETS = {
+        jarvis:    { label: "JARVIS BARITONE", rate: 0.94, pitchMale: 0.84, pitchFallback: 0.72, volume: 1.0, chime: [440, 554] },
+        warm:      { label: "WARM NATURAL",    rate: 0.97, pitchMale: 0.92, pitchFallback: 0.80, volume: 1.0, chime: [480, 600] },
+        deep:      { label: "HEAVY BASS",      rate: 0.90, pitchMale: 0.72, pitchFallback: 0.62, volume: 1.0, chime: [330, 440] },
+        crisp:     { label: "FAST TACTICAL",   rate: 1.08, pitchMale: 0.90, pitchFallback: 0.78, volume: 1.0, chime: [560, 740] },
+        calm:      { label: "SOFT STUDIO",     rate: 0.88, pitchMale: 0.86, pitchFallback: 0.75, volume: 0.96, chime: [392, 523] },
+        energetic: { label: "UPBEAT HOST",     rate: 1.04, pitchMale: 0.98, pitchFallback: 0.84, volume: 1.0, chime: [523, 659] },
     };
+
+    function getTone() {
+        try {
+            const t = localStorage.getItem(TONE_KEY) || "jarvis";
+            return Object.hasOwn(TONE_PRESETS, t) ? t : "jarvis";
+        } catch { return "jarvis"; }
+    }
+
+    function getTonePreset() {
+        return TONE_PRESETS[getTone()] || TONE_PRESETS.jarvis;
+    }
+
+    function setTone(name) {
+        const key = String(name || "").trim().toLowerCase();
+        if (!Object.hasOwn(TONE_PRESETS, key)) return false;
+        try { localStorage.setItem(TONE_KEY, key); } catch { }
+        if (toneSelect) toneSelect.value = key;
+        setStatus("TONE: " + TONE_PRESETS[key].label, "ok", 1800);
+        return true;
+    }
+
+    function previewTone() {
+        const curLang = getLang();
+        const preset = getTonePreset();
+        const base = curLang.split("-")[0];
+        const SAMPLES = {
+            bn: `Nomoskar, ami Lucas. Ei holo amar ${preset.label} tone.`,
+            hi: `Namaste, main Lucas hoon. Yeh mera ${preset.label} tone hai.`,
+            ta: `Vanakkam, naan Lucas. Idhu ennoda ${preset.label} tone.`,
+            te: `Namaskaram, nenu Lucas. Idi naa ${preset.label} tone.`,
+            mr: `Namaskar, mi Lucas aahe. Ha maza ${preset.label} tone aahe.`,
+            gu: `Namaste, hu Lucas chhu. Aa maro ${preset.label} tone chhe.`,
+            kn: `Namaskara, naanu Lucas. Idu nanna ${preset.label} tone.`,
+            ml: `Namaskaram, njaan Lucas aanu. Ithu ente ${preset.label} tone aanu.`,
+            pa: `Sat Sri Akal, main Lucas haan. Eh mera ${preset.label} tone hai.`,
+            or: `Namaskar, mu Lucas. Eha mora ${preset.label} tone.`,
+            as: `Nomoskar, moi Lucas. Eitu mur ${preset.label} tone.`,
+            ur: `Adaab, main Lucas hoon. Yeh mera ${preset.label} tone hai.`
+        };
+        const sample = SAMPLES[base] || `Hello, I am Lucas speaking in ${preset.label.toLowerCase()} tone.`;
+        playConvTone("reply");
+        speak(sample, { wake: true });
+    }
 
     function playConvTone(kind) {
         if (!isSpeakerOn()) return;
@@ -107,6 +155,7 @@
             const now = toneCtx.currentTime;
             const osc = toneCtx.createOscillator();
             const gain = toneCtx.createGain();
+            const p = getTonePreset();
             osc.type = "sine";
             if (kind === "listen") {
                 osc.frequency.setValueAtTime(520, now);
@@ -117,13 +166,13 @@
                 osc.connect(gain); gain.connect(toneCtx.destination);
                 osc.start(now); osc.stop(now + 0.17);
             } else if (kind === "reply") {
-                osc.frequency.setValueAtTime(440, now);
-                osc.frequency.exponentialRampToValueAtTime(554, now + 0.08);
+                osc.frequency.setValueAtTime(p.chime[0], now);
+                osc.frequency.exponentialRampToValueAtTime(p.chime[1], now + 0.085);
                 gain.gain.setValueAtTime(0.0001, now);
                 gain.gain.linearRampToValueAtTime(0.045, now + 0.012);
-                gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
                 osc.connect(gain); gain.connect(toneCtx.destination);
-                osc.start(now); osc.stop(now + 0.15);
+                osc.start(now); osc.stop(now + 0.16);
             } else if (kind === "stop") {
                 osc.frequency.setValueAtTime(520, now);
                 osc.frequency.exponentialRampToValueAtTime(360, now + 0.11);
@@ -675,9 +724,10 @@
                     utter.lang = targetLang;
                 }
 
-                utter.rate = DEFAULT_TONE.rate;
-                utter.pitch = needsDeepPitch ? DEFAULT_TONE.pitchFallback : DEFAULT_TONE.pitchMale;
-                utter.volume = DEFAULT_TONE.volume;
+                const preset = getTonePreset();
+                utter.rate = preset.rate;
+                utter.pitch = needsDeepPitch ? preset.pitchFallback : preset.pitchMale;
+                utter.volume = preset.volume;
 
                 let started = false;
                 utter.onstart = () => {
@@ -798,6 +848,15 @@
             if (lt.re.test(cleaned)) {
                 setLang(lt.lang);
                 speak(lt.ack, { lang: lt.lang, wake: true });
+                return;
+            }
+        }
+
+        // 2B. Voice-based male tone preset switch
+        for (const key of Object.keys(TONE_PRESETS)) {
+            if (low === `${key} tone` || low === `tone ${key}` || low === `set tone ${key}`) {
+                setTone(key);
+                previewTone();
                 return;
             }
         }
@@ -1097,6 +1156,18 @@
         voiceSelect.addEventListener("change", () => setVoicePreference(voiceSelect.value));
     }
 
+    if (toneSelect) {
+        toneSelect.value = getTone();
+        toneSelect.addEventListener("change", () => {
+            setTone(toneSelect.value);
+            previewTone();
+        });
+    }
+
+    if (toneTestBtn) {
+        toneTestBtn.addEventListener("click", previewTone);
+    }
+
     if ("speechSynthesis" in window) {
         refreshVoices();
         window.speechSynthesis.addEventListener?.("voiceschanged", refreshVoices);
@@ -1131,6 +1202,10 @@
         stopSpeak,
         setLang,
         getLang,
+        setTone,
+        getTone,
+        previewTone,
+        listTones: () => Object.keys(TONE_PRESETS),
         detectTextLang,
         listMaleVoices: () => cachedVoices.filter(isLikelyMale).map((v) => `${v.name} (${v.lang})`),
         isMicOn: () => micActive,
