@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LUCAS — Demo 02: Tactical Carbon Command</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Syne:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #08090b;
+    --panel: #0d1014;
+    --line: #1d242c;
+    --hi: #e8eef2;
+    --dim: #6f7d8c;
+    --acc: #f59e0b;
+    --sec: #22d3ee;
+  }
+  [data-t="cyan"] { --acc: #22d3ee; --sec: #818cf8; }
+  [data-t="emerald"] { --acc: #10b981; --sec: #fbbf24; }
+  [data-t="red"] { --acc: #f43f5e; --sec: #fb923c; }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--hi); font-family: 'IBM Plex Mono', monospace; overflow-x: hidden; }
+
+  /* Matte carbon micro-grid */
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+
+  .demo-bar {
+    position: sticky; top: 0; z-index: 50;
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 9px 18px; background: #060709; border-bottom: 1px solid var(--line);
+  }
+  .nav { display: flex; gap: 6px; flex-wrap: wrap; }
+  .nav a, .tbtn {
+    text-decoration: none; color: var(--dim); font-size: 10px; letter-spacing: .12em;
+    padding: 5px 11px; border: 1px solid var(--line); background: transparent; cursor: pointer;
+    clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
+  }
+  .nav a.active, .nav a:hover, .tbtn:hover { color: var(--hi); border-color: var(--acc); background: color-mix(in srgb, var(--acc) 12%, transparent); }
+
+  .deck {
+    position: relative; z-index: 2; max-width: 1460px; margin: 0 auto; padding: 14px;
+    display: grid; gap: 12px;
+    grid-template-columns: 320px minmax(0, 1fr) 360px;
+    min-height: calc(100vh - 50px);
+  }
+
+  /* Chamfered tactical module */
+  .mod {
+    position: relative; background: linear-gradient(180deg, rgba(255,255,255,0.025), transparent 22%), var(--panel);
+    border: 1px solid var(--line);
+    clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .mod-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 9px 14px; border-bottom: 1px solid var(--line);
+    font-size: 10px; letter-spacing: .16em; color: var(--dim); background: rgba(0,0,0,0.38);
+  }
+  .mod-head b { color: var(--acc); font-weight: 600; }
+  .mod-body { padding: 14px; flex: 1; }
+
+  .hero-title { font-family: 'Syne', sans-serif; font-size: clamp(26px, 3vw, 38px); letter-spacing: .14em; }
+  .tag { display: inline-block; padding: 3px 8px; font-size: 9px; letter-spacing: .16em; color: #08090b; background: var(--acc); font-weight: 600; }
+
+  /* Live radar sweep */
+  .radar-box {
+    position: relative; height: 240px; border: 1px solid var(--line); background: #06080b;
+    display: grid; place-items: center; overflow: hidden; margin-bottom: 12px;
+  }
+  .radar-ring { position: absolute; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--acc) 22%, transparent); }
+  .radar-sweep {
+    position: absolute; width: 200px; height: 200px; border-radius: 50%;
+    background: conic-gradient(from 0deg, color-mix(in srgb, var(--acc) 36%, transparent) 0deg, transparent 70deg, transparent 360deg);
+    animation: sweep 4.2s linear infinite;
+  }
+  @keyframes sweep { to { transform: rotate(360deg); } }
+  .blip { position: absolute; width: 6px; height: 6px; background: var(--sec); box-shadow: 0 0 10px var(--sec); animation: blink 2s infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+
+  /* Telemetry rows */
+  .trow { display: flex; justify-content: space-between; font-size: 11px; padding: 7px 0; border-bottom: 1px dashed rgba(255,255,255,0.06); }
+  .trow span:first-child { color: var(--dim); }
+
+  /* Center command canvas */
+  .center-stack { display: grid; gap: 12px; grid-template-rows: auto 1fr 160px; }
+  .cmd-banner { padding: 16px 20px; flex-direction: row; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+  .wave-stage { position: relative; min-height: 290px; background: #050709; display: grid; place-items: center; }
+  #tacticalWave { width: 100%; height: 100%; position: absolute; inset: 0; }
+  .cross { position: relative; z-index: 2; text-align: center; pointer-events: none; }
+  .cross .big { font-family: 'Syne', sans-serif; font-size: clamp(22px, 2.8vw, 34px); letter-spacing: .24em; }
+  .action-btn {
+    padding: 9px 18px; border: 1px solid var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent);
+    color: var(--acc); font: inherit; font-size: 10px; letter-spacing: .16em; cursor: pointer;
+    clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+  }
+  .action-btn:hover { background: var(--acc); color: #08090b; }
+
+  .log-line { font-size: 10.5px; color: var(--dim); padding: 3px 0; }
+  .log-line em { color: var(--sec); font-style: normal; }
+  .log-line strong { color: var(--acc); }
+
+  .term-feed { display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; margin-bottom: 12px; }
+  .bubble { padding: 10px 12px; border-left: 2px solid var(--acc); background: rgba(255,255,255,0.03); font-size: 11.5px; line-height: 1.6; }
+  .bubble.user { border-left-color: var(--sec); }
+  .cmd-in { width: 100%; background: #050709; border: 1px solid var(--line); color: var(--hi); font: inherit; font-size: 11.5px; padding: 10px; outline: none; }
+  .cmd-in:focus { border-color: var(--acc); }
+
+  @media (max-width: 1080px) { .deck { grid-template-columns: 1fr; } }
+  @media (prefers-reduced-motion: reduce) { .radar-sweep, .blip { animation: none !important; } }
+</style>
+</head>
+<body>
+<nav class="demo-bar">
+  <div class="nav">
+    <a href="demo.html">DEMO 1 · SPATIAL GLASS</a>
+    <a class="active" href="demo1.html">DEMO 2 · TACTICAL CARBON</a>
+    <a href="demo2.html">DEMO 3 · KINETIC PRISM</a>
+    <a href="index.html">LIVE APP</a>
+  </div>
+  <div class="nav">
+    <button class="tbtn" data-t="">AMBER</button>
+    <button class="tbtn" data-t="cyan">CYAN</button>
+    <button class="tbtn" data-t="emerald">EMERALD</button>
+    <button class="tbtn" data-t="red">RED</button>
+  </div>
+</nav>
+
+<main class="deck">
+  <aside class="mod">
+    <div class="mod-head"><span><b>01</b> / RADAR UPLINK</span><span>LIVE</span></div>
+    <div class="mod-body">
+      <div class="radar-box">
+        <div class="radar-ring" style="width:190px;height:190px"></div>
+        <div class="radar-ring" style="width:130px;height:130px"></div>
+        <div class="radar-ring" style="width:70px;height:70px"></div>
+        <div class="radar-sweep"></div>
+        <div class="blip" style="top:34%;left:62%"></div>
+        <div class="blip" style="top:64%;left:38%;animation-delay:.7s"></div>
+        <div class="blip" style="top:52%;left:72%;animation-delay:1.2s"></div>
+      </div>
+      <div class="trow"><span>OSINT PROVIDERS</span><b>41 LIVE</b></div>
+      <div class="trow"><span>EARTH LAYERS</span><b>39 ACTIVE</b></div>
+      <div class="trow"><span>VOICE ENGINE</span><b>NEURAL MP3</b></div>
+      <div class="trow"><span>DEFAULT ACTOR</span><b>BASHKAR (BN)</b></div>
+      <div class="trow"><span>SECURITY</span><b>CSRF + LIMIT</b></div>
+      <div class="trow"><span>GPU ADAPTER</span><b>AUTO WEBGL2</b></div>
+    </div>
+  </aside>
+
+  <section class="center-stack">
+    <header class="mod cmd-banner">
+      <div>
+        <span class="tag">TACTICAL CARBON · v4.1.0</span>
+        <div class="hero-title">LUCAS OPS</div>
+      </div>
+      <button class="action-btn" id="armBtn">ARM VOICE WAVE</button>
+    </header>
+
+    <div class="mod wave-stage">
+      <canvas id="tacticalWave"></canvas>
+      <div class="cross">
+        <div class="big" id="tacLabel">STANDBY</div>
+        <div style="font-size:10px;letter-spacing:.26em;color:var(--dim);margin-top:6px">PRECISION COMMAND INSTRUMENT</div>
+      </div>
+    </div>
+
+    <div class="mod">
+      <div class="mod-head"><span><b>02</b> / EVENT TELEMETRY</span><span>STREAM</span></div>
+      <div class="mod-body">
+        <div class="log-line"><em>[200]</em> GET /api/layer-counts · <strong>41 providers online</strong></div>
+        <div class="log-line"><em>[200]</em> POST /api/tts · bn-IN-BashkarNeural · 16.9 KB MP3</div>
+        <div class="log-line"><em>[200]</em> GET /api/health?ka=1 · 10s keep-alive active</div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="mod">
+    <div class="mod-head"><span><b>03</b> / COMMS TERMINAL</span><span>CHAT ON</span></div>
+    <div class="mod-body" style="display:flex;flex-direction:column;">
+      <div class="term-feed" id="tf">
+        <div class="bubble user">kolkata dekhao thermal mode e</div>
+        <div class="bubble">কলকাতাকে থার্মাল (FLIR) মোডে নিয়ে যাচ্ছি — এখনই দেখতে পাবেন।</div>
+      </div>
+      <input class="cmd-in" id="tin" placeholder="TYPE OR SPEAK COMMAND..." style="margin-top:auto">
+    </div>
+  </aside>
+</main>
+
+<script>
+  document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
+    if (b.dataset.t) document.documentElement.dataset.t = b.dataset.t;
+    else delete document.documentElement.dataset.t;
+  });
+  let armed = false, tt = 0;
+  document.getElementById('armBtn').onclick = e => {
+    armed = !armed;
+    e.target.textContent = armed ? 'DISARM WAVE' : 'ARM VOICE WAVE';
+    document.getElementById('tacLabel').textContent = armed ? 'TRANSMITTING' : 'STANDBY';
+  };
+  document.getElementById('tin').onkeydown = e => {
+    if (e.key !== 'Enter') return;
+    const v = e.target.value.trim(); if (!v) return;
+    const tf = document.getElementById('tf');
+    tf.innerHTML += `<div class="bubble user">${v.replace(/</g,'&lt;')}</div><div class="bubble">কমান্ড রিসিভড। এই ট্যাকটিক্যাল ডিজাইনটা পছন্দ হলে বলো, মেইন UI করে দেব।</div>`;
+    e.target.value = ''; tf.scrollTop = tf.scrollHeight;
+  };
+  const cv = document.getElementById('tacticalWave'), ctx = cv.getContext('2d');
+  function rs() { const d = Math.min(devicePixelRatio||1,2); cv.width = cv.offsetWidth*d; cv.height = cv.offsetHeight*d; ctx.setTransform(d,0,0,d,0,0); }
+  window.addEventListener('resize', rs); rs();
+  (function loop() {
+    tt += armed ? 0.08 : 0.025;
+    const w = cv.offsetWidth, h = cv.offsetHeight, mid = h / 2;
+    const acc = getComputedStyle(document.documentElement).getPropertyValue('--acc').trim() || '#f59e0b';
+    const sec = getComputedStyle(document.documentElement).getPropertyValue('--sec').trim() || '#22d3ee';
+    ctx.clearRect(0, 0, w, h);
+    const bars = 48, gap = w / bars;
+    for (let i = 0; i < bars; i++) {
+      const env = Math.sin((i / bars) * Math.PI);
+      const amp = (armed ? 90 : 18) * env * (0.35 + 0.65 * Math.abs(Math.sin(tt * 1.8 + i * 0.35)));
+      ctx.fillStyle = i % 3 === 0 ? sec : acc;
+      ctx.globalAlpha = armed ? 0.78 : 0.32;
+      ctx.fillRect(i * gap + gap * 0.25, mid - amp / 2, Math.max(2, gap * 0.42), amp);
+    }
+    requestAnimationFrame(loop);
+  })();
+</script>
+</body>
+</html>
