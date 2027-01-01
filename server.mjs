@@ -190,7 +190,7 @@ Available actions (only use when requested):
 - {"type":"conv_start"}
 - {"type":"conv_stop"}
 - {"type":"set_speaker","value":true|false}
-- {"type":"set_voice_lang","value":"auto|en-IN|en-US|en-GB|bn-IN|bn-BD|hi-IN|es-ES|fr-FR|de-DE|ja-JP|ar-SA"}
+- {"type":"set_voice_lang","value":"auto|en-IN|bn-IN|bn-BD|hi-IN|ta-IN|te-IN|mr-IN|gu-IN|kn-IN|ml-IN|pa-IN|or-IN|as-IN|ur-IN|en-US|en-GB|es-ES|fr-FR|de-DE|ja-JP|ar-SA"}
 - {"type":"set_theme","value":"blade|tron|cyborg|matrix|navy|nord|red|interstellar|apollo|chalkboard"}
 - {"type":"earth_open"}
 - {"type":"earth_close"}
