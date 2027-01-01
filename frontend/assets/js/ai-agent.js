@@ -15,7 +15,12 @@
     const ALLOWED_STYLES = new Set(["normal", "crt", "retro", "nvg", "surveillance", "flir", "thermal", "noir", "anime"]);
     const ALLOWED_MAPS = new Set(["esri", "esri-imagery", "osm", "bing", "bing-aerial", "labels", "bing-labels", "3d", "photoreal"]);
     const ALLOWED_PRESETS = new Set(["global", "air", "naval", "space", "weather", "hazard", "intel", "clear"]);
-    const ALLOWED_LANGS = new Set(["auto", "en-IN", "en-US", "en-GB", "bn-IN", "bn-BD", "hi-IN", "es-ES", "fr-FR", "de-DE", "ja-JP", "ar-SA"]);
+    const ALLOWED_LANGS = new Set([
+        "auto",
+        "en-IN", "bn-IN", "bn-BD", "hi-IN", "ta-IN", "te-IN", "mr-IN",
+        "gu-IN", "kn-IN", "ml-IN", "pa-IN", "or-IN", "as-IN", "ur-IN",
+        "en-US", "en-GB", "es-ES", "fr-FR", "de-DE", "ja-JP", "ar-SA"
+    ]);
     const ALLOWED_TERM_CMDS = new Set(["help", "ls", "sysinfo", "ping", "neofetch", "date", "whoami", "about", "clear"]);
 
     const history = [];
