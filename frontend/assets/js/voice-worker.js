@@ -12,8 +12,10 @@ const HINGLISH_CUES = /\b(kaise|kaisa|mera|meri|tera|kya|karo|dikhao|bolo|bhai|y
 
 function detectLang(text, fallback) {
     const s = String(text || "");
+    if (/[\u09F0\u09F1]/.test(s)) return "as-IN";
     if (/[\u0980-\u09FF]/.test(s)) return "bn-IN";
     if (/[\u0900-\u097F]/.test(s)) return "hi-IN";
+    if (/[\u0B00-\u0B7F]/.test(s)) return "or-IN";
     if (/[\u0600-\u06FF]/.test(s)) return "ar-SA";
     if (/[\u3040-\u30FF]/.test(s)) return "ja-JP";
     if (/[\uAC00-\uD7AF]/.test(s)) return "ko-KR";
