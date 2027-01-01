@@ -268,10 +268,53 @@ VOICE:    ${window.NXVOICE?.isConvOn() ? "CONVERSATION ON" : (window.NXVOICE?.is
         }
     }
 
+    function callVoiceAudio(payload) {
+        if (worker) {
+            return new Promise((resolve) => {
+                const id = ++reqSeq;
+                const timer = setTimeout(() => {
+                    if (workerPending.delete(id)) resolve({ ok: false, status: 504, error: "Voice AI timed out." });
+                }, 28000);
+                workerPending.set(id, (res) => {
+                    clearTimeout(timer);
+                    resolve(res);
+                });
+                worker.postMessage({
+                    type: "voice_audio",
+                    id,
+                    audio: payload.audio,
+                    mimeType: payload.mimeType,
+                    history: payload.history,
+                    context: payload.context,
+                    fallbackLang: payload.fallbackLang,
+                });
+            });
+        }
+        return fetch("/api/ai/voice", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                audio: payload.audio,
+                mimeType: payload.mimeType,
+                history: payload.history,
+                context: payload.context,
+            }),
+        })
+            .then(async (r) => ({ ok: r.ok, status: r.status, data: await r.json().catch(() => null) }))
+            .catch(() => ({ ok: false, status: 0, error: "Could not reach /api/ai/voice." }));
+    }
+
+    function askVoiceAudio(audioBase64, mimeType, opts) {
+        if (!audioBase64) return;
+        turnQueue.push({ kind: "voice_audio", audio: audioBase64, mimeType: mimeType || "audio/webm", opts: opts || {} });
+        if (turnQueue.length > 4) turnQueue.shift();
+        drainQueue();
+    }
+
     function ask(text, opts) {
         const msg = String(text || "").trim().slice(0, 2000);
         if (!msg) return;
-        turnQueue.push({ msg, opts: opts || {} });
+        turnQueue.push({ kind: "text", msg, opts: opts || {} });
         if (turnQueue.length > 6) turnQueue.shift();
         drainQueue();
     }
@@ -279,22 +322,59 @@ VOICE:    ${window.NXVOICE?.isConvOn() ? "CONVERSATION ON" : (window.NXVOICE?.is
     async function drainQueue() {
         if (busy || !turnQueue.length) return;
         busy = true;
-        const { msg, opts } = turnQueue.shift();
+        const item = turnQueue.shift();
+        const opts = item.opts || {};
 
-        if (window.NX) NX.emit("ai-work", { cmd: "THINKING", duration: 18000 }, "brain");
+        if (window.NX) NX.emit("ai-work", { cmd: item.kind === "voice_audio" ? "LISTENING" : "THINKING", duration: 18000 }, "brain");
 
         try {
-            const res = await callChat({
-                message: msg,
-                history: history.slice(-8),
-                context: gatherLiveContext(),
-                fallbackLang: opts.detectedLang || (window.NXVOICE ? window.NXVOICE.getLang() : "en-IN"),
-            });
+            const isAudio = item.kind === "voice_audio";
+            const res = isAudio
+                ? await callVoiceAudio({
+                    audio: item.audio,
+                    mimeType: item.mimeType,
+                    history: history.slice(-8),
+                    context: gatherLiveContext(),
+                    fallbackLang: opts.detectedLang || (window.NXVOICE ? window.NXVOICE.getLang() : "en-IN"),
+                })
+                : await callChat({
+                    message: item.msg,
+                    history: history.slice(-8),
+                    context: gatherLiveContext(),
+                    fallbackLang: opts.detectedLang || (window.NXVOICE ? window.NXVOICE.getLang() : "en-IN"),
+                });
             const data = res && res.data;
 
             if (!res || !res.ok || !data || data.ok === false) {
-                const errMsg = (data && data.error) || (res && res.error) || "Could not reach /api/ai/chat.";
+                const errMsg = (data && data.error) || (res && res.error) || "Could not reach AI service.";
                 if (window.NX) NX.emit("ai-reply", { ok: false, reply: errMsg }, "terminal");
+                return;
+            }
+
+            if (isAudio) {
+                const transcript = String(data.transcript || "").trim();
+                const reply = String(data.reply || "").trim().slice(0, 600);
+                // Ignore silence / background clicks cleanly
+                if (!transcript && !reply) {
+                    if (window.NXVOICE && typeof window.NXVOICE.resumeAfterQuiet === "function") {
+                        window.NXVOICE.resumeAfterQuiet();
+                    }
+                    return;
+                }
+                if (transcript && window.NX) {
+                    NX.emit("voice-final", { text: transcript, detectedLang: data.lang || res.langHint }, "terminal");
+                }
+                const finalReply = reply || "Done.";
+                const actions = Array.isArray(data.actions) ? data.actions : [];
+                const ran = executeActions(actions);
+                history.push({ role: "user", text: transcript || "(voice)" });
+                history.push({ role: "assistant", text: finalReply });
+                if (history.length > 16) history.splice(0, history.length - 16);
+                if (window.NX) NX.emit("ai-reply", { ok: true, reply: finalReply, actionCount: ran, provider: data.provider }, "terminal");
+                if (window.NXVOICE && typeof window.NXVOICE.speak === "function") {
+                    const keepAwake = !actions.some((a) => a && a.type === "sleep_ai");
+                    window.NXVOICE.speak(finalReply, { wake: keepAwake, lang: data.lang || res.langHint || undefined });
+                }
                 return;
             }
 
@@ -302,7 +382,7 @@ VOICE:    ${window.NXVOICE?.isConvOn() ? "CONVERSATION ON" : (window.NXVOICE?.is
             const actions = Array.isArray(data.actions) ? data.actions : [];
             const ran = executeActions(actions);
 
-            history.push({ role: "user", text: msg });
+            history.push({ role: "user", text: item.msg });
             history.push({ role: "assistant", text: reply });
             if (history.length > 16) history.splice(0, history.length - 16);
 
@@ -317,7 +397,7 @@ VOICE:    ${window.NXVOICE?.isConvOn() ? "CONVERSATION ON" : (window.NXVOICE?.is
             }
         } catch {
             if (window.NX) {
-                NX.emit("ai-reply", { ok: false, reply: "Could not reach /api/ai/chat. Ensure server is running." }, "terminal");
+                NX.emit("ai-reply", { ok: false, reply: "Could not reach AI service. Ensure server is running." }, "terminal");
             }
         } finally {
             busy = false;
@@ -335,5 +415,5 @@ VOICE:    ${window.NXVOICE?.isConvOn() ? "CONVERSATION ON" : (window.NXVOICE?.is
         NX.on("ai-status", () => showSystemStatus());
     }
 
-    window.NXAI = { ask, status, showSystemStatus, executeActions, gatherLiveContext };
+    window.NXAI = { ask, askVoiceAudio, status, showSystemStatus, executeActions, gatherLiveContext };
 })();
