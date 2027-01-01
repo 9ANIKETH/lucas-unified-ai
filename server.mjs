@@ -264,6 +264,83 @@ function sanitizeHistory(raw) {
     }));
 }
 
+const ALLOWED_AUDIO_MIME = new Set([
+  'audio/webm', 'audio/ogg', 'audio/mp4', 'audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/mp3', 'audio/aac', 'audio/x-m4a'
+]);
+
+function parseAiVoiceJson(rawText) {
+  const s = String(rawText || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+  try {
+    const obj = JSON.parse(s);
+    if (obj && typeof obj === 'object') {
+      const lang = typeof obj.lang === 'string' && VALID_LANG_RE.test(obj.lang.trim())
+        ? obj.lang.trim()
+        : undefined;
+      return {
+        transcript: String(obj.transcript || '').trim().slice(0, 600),
+        reply: String(obj.reply || '').trim().slice(0, 600),
+        lang,
+        actions: Array.isArray(obj.actions) ? obj.actions.slice(0, 8) : [],
+      };
+    }
+  } catch { }
+  return { transcript: '', reply: '', actions: [] };
+}
+
+async function callAiVoice(audioBase64, mimeType, history = [], context = null) {
+  const cfg = getAiConfig();
+  if (!cfg.configured || cfg.provider !== 'gemini') {
+    return { ok: false, error: 'Server voice transcription requires GEMINI_API_KEY in environment.' };
+  }
+  const cleanMime = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+  if (!ALLOWED_AUDIO_MIME.has(cleanMime)) {
+    return { ok: false, error: 'Unsupported audio format.' };
+  }
+  const cleanHist = sanitizeHistory(history);
+  const voiceRules = `
+VOICE AUDIO TRANSCRIPTION TASK:
+- Listen carefully to the attached audio clip.
+- If there is NO clear human speech (only silence, click, cough, or background noise), respond with {"transcript":"","reply":"","lang":"en-IN","actions":[]}.
+- Otherwise transcribe accurately in the user's spoken language into "transcript", reply naturally in the SAME language (1-2 crisp spoken sentences) in "reply", set BCP-47 "lang", and include "actions" ONLY when clearly asked.
+- Return ONLY valid JSON matching: {"transcript":"...","reply":"...","lang":"...","actions":[]}.`;
+  const sysPrompt = context
+    ? `${AI_SYSTEM_PROMPT}\n${voiceRules}\n\nLIVE PROJECT CONTEXT:\n${JSON.stringify(context).slice(0, 1200)}`
+    : `${AI_SYSTEM_PROMPT}\n${voiceRules}`;
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.gemKey)}`;
+  const contents = [
+    ...cleanHist.map((h) => ({
+      role: h.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: h.text }],
+    })),
+    {
+      role: 'user',
+      parts: [
+        { inlineData: { mimeType: cleanMime, data: audioBase64 } },
+        { text: 'Transcribe this speech and respond naturally as LUCAS in the exact same language.' },
+      ],
+    },
+  ];
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(AI_TIMEOUT_MS),
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: sysPrompt }] },
+      contents,
+      generationConfig: { responseMimeType: 'application/json', temperature: 0.4 },
+    }),
+  });
+  const data = await r.json();
+  if (!r.ok) return { ok: false, error: data?.error?.message || `Gemini voice error (${r.status})` };
+  return {
+    ok: true,
+    provider: 'gemini',
+    model: cfg.model,
+    ...parseAiVoiceJson(data?.candidates?.[0]?.content?.parts?.[0]?.text || ''),
+  };
+}
+
 async function callAi(message, history = [], context = null) {
   const cfg = getAiConfig();
   if (!cfg.configured) {
@@ -678,6 +755,36 @@ const server = http.createServer(async (req, res) => {
         sendJson(req, res, isTimeout ? 504 : 500, {
           ok: false,
           error: isTimeout ? 'AI request timed out.' : 'AI request failed.',
+        });
+      }
+      return;
+    }
+
+    if (pathname === '/api/ai/voice') {
+      if (req.method !== 'POST') return sendJson(req, res, 405, { ok: false, error: 'Method not allowed.' });
+      if (!isSameOriginAllowed(req)) return sendJson(req, res, 403, { ok: false, error: 'Cross-origin request blocked.' });
+      if (!checkRateLimit(clientIp(req), res)) {
+        return sendJson(req, res, 429, { ok: false, error: 'Rate limit exceeded. Please wait a moment.' });
+      }
+      try {
+        const body = await readJsonBody(req, Math.floor(2.5 * 1024 * 1024));
+        const audio = String(body?.audio || '').trim();
+        if (!audio || audio.length < 100) return sendJson(req, res, 400, { ok: false, error: 'Audio clip is empty.' });
+        if (audio.length > Math.floor(2.2 * 1024 * 1024)) {
+          return sendJson(req, res, 413, { ok: false, error: 'Audio clip too large.' });
+        }
+        const result = await callAiVoice(
+          audio,
+          body?.mimeType || 'audio/webm',
+          Array.isArray(body?.history) ? body.history : [],
+          body?.context && typeof body.context === 'object' ? body.context : null,
+        );
+        sendJson(req, res, result.ok ? 200 : 400, result);
+      } catch (err) {
+        const isTimeout = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
+        sendJson(req, res, isTimeout ? 504 : 500, {
+          ok: false,
+          error: isTimeout ? 'Voice AI request timed out.' : 'Voice AI request failed.',
         });
       }
       return;
