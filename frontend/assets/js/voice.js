@@ -89,10 +89,10 @@
     }
     let toneCtx = null;
 
-    // Default calm, confident JARVIS-style male tone for Conversation Mode
+    // Default warm, calm Indian male baritone tone for Conversation Mode
     const DEFAULT_TONE = {
-        rate: 0.96,
-        pitchMale: 0.82,
+        rate: 0.94,
+        pitchMale: 0.84,
         pitchFallback: 0.72,
         volume: 1.0
     };
@@ -142,28 +142,44 @@
         ));
     }
 
-    /* ---------- Strict Male Voice Detection ---------- */
+    /* ---------- Strict Male Voice Detection (All Indian + Global Languages) ---------- */
 
     const MALE_HINTS = [
+        // Indian Male Voices (Microsoft Natural/Online, Google, Apple)
+        "prabhat", "ravi", "madhur", "hemant", "bashkar", "valluvar", "mohan",
+        "arjun", "niranjan", "surya", "krishna", "karthik", "sagar", "anil",
+        "aarav", "manohar", "gagan", "midhun", "salman", "vikram", "rohan",
+        "rajesh", "subhas", "tanveer", "imran", "arnab", "shashi", "pradeep",
+        "rakesh", "sanjay", "amit", "deepak", "suhas", "suresh", "harish",
+        "ganesh", "dinesh", "mahesh", "naresh", "ramesh", "nilesh", "prakash",
+        "vivek", "abhishek", "aditya", "akash", "ankit", "ashok", "chirag",
+        "harsh", "ishaan", "karan", "nikhil", "pranav", "rahul", "siddharth",
+        "tushar", "varun", "yash", "brij", "dev", "jay", "om",
+        // Global Male Voices
         "male", "man", "david", "mark", "george", "daniel", "james", "richard",
-        "ravi", "prabhat", "bashkar", "madhur", "hemant", "arjun", "mohan",
         "guy", "ryan", "andrew", "brian", "christopher", "eric", "steffan",
         "roger", "william", "thomas", "oliver", "alfie", "adam", "alex",
         "liam", "noah", "lucas", "marcus", "paul", "peter", "john", "mike",
         "henri", "alvaro", "diego", "mateo", "jorge", "paolo", "luca",
         "conrad", "killian", "stefan", "keita", "daichi", "hamed", "shakir",
-        "yunxi", "yunjian", "yunyang", "kangkang", "dmitry", "pavel", "valluvar",
-        "tanveer", "imran", "arnab", "surya", "krishna", "karthik"
+        "yunxi", "yunjian", "yunyang", "kangkang", "dmitry", "pavel"
     ];
 
     const FEMALE_HINTS = [
+        // Indian Female Voices (strictly penalized for male-only output)
+        "neerja", "heera", "kalpana", "swara", "nabanita", "tanishaa", "pallavi",
+        "shruti", "aarohi", "dhwani", "sapna", "sobhana", "kavya", "priya",
+        "ananya", "diya", "ishita", "meera", "pooja", "riya", "shreya", "sneha",
+        "tanvi", "aditi", "bhumika", "divya", "gauri", "kajal", "lakshmi", "maya",
+        "nisha", "radha", "rani", "rekha", "ritu", "roshni", "suman", "sunita",
+        "tara", "uma", "vidya", "geeta", "lata", "usha", "gul",
+        // Global Female Voices
         "female", "woman", "zira", "hazel", "susan", "samantha", "victoria",
-        "heera", "neerja", "kalpana", "swara", "nabanita", "tanishaa", "aria",
-        "jenny", "michelle", "libby", "sonia", "natasha", "clara", "emily",
-        "eva", "elena", "anna", "sofia", "maria", "monica", "paulina", "sabina",
-        "hedda", "katja", "amala", "denise", "julie", "hortense", "elsa",
-        "nanami", "haruka", "ayumi", "sayaka", "huihui", "yaoyao", "xiaoxiao",
-        "irina", "svetlana", "zariyah", "salma", "fatima", "kavya", "priya",
+        "aria", "jenny", "michelle", "libby", "sonia", "natasha", "clara",
+        "emily", "eva", "elena", "anna", "sofia", "maria", "monica", "paulina",
+        "sabina", "hedda", "katja", "amala", "denise", "julie", "hortense",
+        "elsa", "nanami", "haruka", "ayumi", "sayaka", "huihui", "yaoyao",
+        "xiaoxiao", "irina", "svetlana", "zariyah", "salma", "fatima",
         "google us english"
     ];
 
@@ -191,19 +207,22 @@
         const lang = (voice.lang || "").toLowerCase();
         const tgt = (targetLang || "").toLowerCase();
         const tgtBase = tgt.split("-")[0];
+        const isIndianTarget = tgt.endsWith("-in") || ["bn", "hi", "ta", "te", "mr", "gu", "kn", "ml", "pa", "or", "as", "ur"].includes(tgtBase);
+        const isIndianVoice = lang.endsWith("-in") || /\b(india|indian|hindi|bengali|tamil|telugu|marathi|gujarati|kannada|malayalam|punjabi|odia|assamese|urdu)\b/i.test(name);
 
         let score = 0;
-        if (tgt && lang === tgt) score += 65;
-        else if (tgtBase && lang.startsWith(tgtBase)) score += 46;
-        else if (tgtBase === "bn" && (lang.startsWith("hi") || lang.startsWith("en-in"))) score += 14;
+        if (tgt && lang === tgt) score += 72;
+        else if (tgtBase && lang.startsWith(tgtBase)) score += 52;
+        else if (isIndianTarget && isIndianVoice) score += 32; // Keep authentic Indian male tone across all Indian languages
+        else if (tgtBase === "bn" && (lang.startsWith("hi") || lang.startsWith("en-in"))) score += 18;
 
         const isMale = MALE_HINTS.some((h) => name.includes(h));
         const isFemale = FEMALE_HINTS.some((h) => name.includes(h));
-        if (isMale) score += 130;
-        if (isFemale && !isMale) score -= 240;
+        if (isMale) score += 140;
+        if (isFemale && !isMale) score -= 260;
 
-        if (name.includes("natural") || name.includes("online")) score += 26;
-        if (name.includes("microsoft")) score += 12;
+        if (name.includes("natural") || name.includes("online")) score += 34;
+        if (name.includes("microsoft")) score += 14;
         return score;
     }
 
@@ -259,8 +278,10 @@
 
     function detectTextLang(text, fallbackLang) {
         const s = String(text || "");
+        if (/[\u09F0\u09F1]/.test(s)) return "as-IN";
         if (/[\u0980-\u09FF]/.test(s)) return "bn-IN";
         if (/[\u0900-\u097F]/.test(s)) return "hi-IN";
+        if (/[\u0B00-\u0B7F]/.test(s)) return "or-IN";
         if (/[\u0600-\u06FF]/.test(s)) return "ar-SA";
         if (/[\u3040-\u30FF]/.test(s)) return "ja-JP";
         if (/[\uAC00-\uD7AF]/.test(s)) return "ko-KR";
@@ -278,8 +299,10 @@
     }
 
     const ALLOWED_LANGS = new Set([
-        "auto", "en-IN", "en-US", "en-GB", "bn-IN", "bn-BD",
-        "hi-IN", "es-ES", "fr-FR", "de-DE", "ja-JP", "ar-SA"
+        "auto",
+        "en-IN", "bn-IN", "bn-BD", "hi-IN", "ta-IN", "te-IN", "mr-IN",
+        "gu-IN", "kn-IN", "ml-IN", "pa-IN", "or-IN", "as-IN", "ur-IN",
+        "en-US", "en-GB", "es-ES", "fr-FR", "de-DE", "ja-JP", "ar-SA"
     ]);
 
     function getLang() {
@@ -713,7 +736,17 @@
     const LANG_TRIGGERS = [
         { re: /(?:speak in bengali|bangla te bolo|bengali mode|বাংলায় বলো|বাংলা তে বলো)/i, lang: "bn-IN", ack: "Thik ache, ami ekhon bangla te kotha bolbo." },
         { re: /(?:speak in hindi|hindi mein bolo|hindi mode|हिंदी में बोलो)/i, lang: "hi-IN", ack: "Theek hai, main ab hindi mein baat karunga." },
-        { re: /(?:speak in english|english mode|ইংরেজিতে বলো)/i, lang: "en-IN", ack: "Sure, switching to English." },
+        { re: /(?:speak in tamil|tamil mode|தமிழில் பேசு)/i, lang: "ta-IN", ack: "Sari, naan ippo tamizhil pesugiren." },
+        { re: /(?:speak in telugu|telugu mode|తెలుగులో మాట్లాడు)/i, lang: "te-IN", ack: "Sare, nenu ippudu telugulo maatladathanu." },
+        { re: /(?:speak in marathi|marathi mode|मराठीत बोल)/i, lang: "mr-IN", ack: "Theek aahe, mi aata marathit bolto." },
+        { re: /(?:speak in gujarati|gujarati mode|ગુજરાતીમાં બોલ)/i, lang: "gu-IN", ack: "Barabar, hu have gujaratima vaat karish." },
+        { re: /(?:speak in kannada|kannada mode|ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡು)/i, lang: "kn-IN", ack: "Sari, naanu eega kannadadalli maathaduthene." },
+        { re: /(?:speak in malayalam|malayalam mode|മലയാളത്തിൽ സംസാരിക്കൂ)/i, lang: "ml-IN", ack: "Shari, njaan ippol malayalathil samsaarikkam." },
+        { re: /(?:speak in punjabi|punjabi mode|ਪੰਜਾਬੀ ਵਿੱਚ ਬੋਲ)/i, lang: "pa-IN", ack: "Theek hai, main hun punjabi vich gall karanga." },
+        { re: /(?:speak in odia|oriya mode|odia mode)/i, lang: "or-IN", ack: "Thik achi, mu ebe odia re katha hebi." },
+        { re: /(?:speak in assamese|assamese mode)/i, lang: "as-IN", ack: "Thik ase, moi etiya oxomiyate kotha patim." },
+        { re: /(?:speak in urdu|urdu mode)/i, lang: "ur-IN", ack: "Theek hai, main ab urdu mein baat karunga." },
+        { re: /(?:speak in english|english mode|ইংরেজিতে বলো)/i, lang: "en-IN", ack: "Sure, switching to Indian English." },
         { re: /(?:speak in spanish|spanish mode)/i, lang: "es-ES", ack: "De acuerdo, hablo espanol." },
         { re: /(?:speak in french|french mode)/i, lang: "fr-FR", ack: "D'accord, je parle francais." },
         { re: /(?:speak in german|german mode)/i, lang: "de-DE", ack: "Alles klar, ich spreche deutsch." },
@@ -1016,11 +1049,19 @@
             usingServerVad = true;
         }
         const curLang = getLang();
-        const greet = curLang.startsWith("bn")
-            ? "Lucas online ache. Bolo, kemon acho? Ki niye kotha bolbo?"
-            : curLang.startsWith("hi")
-                ? "Lucas online hai. Bataiye, kaise madad kar sakta hoon?"
-                : "Hey, Lucas is online. I am listening. How can I help you?";
+        const GREETS = {
+            bn: "Lucas online ache. Bolo, kemon acho? Ki niye kotha bolbo?",
+            hi: "Lucas online hai. Bataiye, kaise madad kar sakta hoon?",
+            ta: "Lucas online irukken. Solunga, enna udhavi venum?",
+            te: "Lucas online unnanu. Cheppandi, ela sahayam cheyali?",
+            mr: "Lucas online aahe. Sanga, kay madat karu?",
+            gu: "Lucas online chhe. Kaho, shu madad karu?",
+            kn: "Lucas online iddeene. Heli, enu sahaya beku?",
+            ml: "Lucas online aanu. Parayoo, enthaanu sahayam vendathu?",
+            pa: "Lucas online hai. Dasso, ki madad kar sakda haan?",
+            ur: "Lucas online hai. Bataiye, kya madad kar sakta hoon?"
+        };
+        const greet = GREETS[curLang.split("-")[0]] || "Hey, Lucas is online. I am listening. How can I help you?";
         const spoke = speak(greet, { wake: true });
         if (!spoke) safeStartRecognition(true);
     }
