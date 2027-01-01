@@ -10,11 +10,19 @@
     <link rel="stylesheet" href="../assets/css/main.css">
 
     <style>
+        html,
+        body {
+            height: 100%;
+            max-height: 100%;
+            overflow: hidden;
+        }
+
         .terminal {
             display: flex;
             flex-direction: column;
-            flex: 1;
-            min-height: 100%;
+            height: 100%;
+            max-height: 100%;
+            overflow: hidden;
         }
 
         .terminal .panel-head {
@@ -107,12 +115,32 @@
         }
 
         .terminal-view {
-            padding: 0 20px 18px;
-            flex: 1;
+            padding: 6px 16px 12px;
+            flex: 1 1 0;
             overflow-y: auto;
+            overflow-x: hidden;
             min-height: 0;
+            overscroll-behavior: contain;
+            scroll-behavior: smooth;
             scrollbar-width: thin;
-            scrollbar-color: var(--line) transparent;
+            scrollbar-color: color-mix(in srgb, var(--cyan) 55%, transparent) color-mix(in srgb, var(--line) 25%, transparent);
+        }
+
+        .terminal-view::-webkit-scrollbar {
+            width: 5px;
+        }
+
+        .terminal-view::-webkit-scrollbar-track {
+            background: color-mix(in srgb, var(--line) 22%, transparent);
+        }
+
+        .terminal-view::-webkit-scrollbar-thumb {
+            background: color-mix(in srgb, var(--cyan) 55%, transparent);
+            border-radius: 3px;
+        }
+
+        .terminal-view::-webkit-scrollbar-thumb:hover {
+            background: var(--cyan);
         }
 
         .log-line {
@@ -171,12 +199,14 @@
         }
 
         .prompt-wrap {
+            flex: 0 0 auto;
             display: flex;
             align-items: center;
             gap: 9px;
-            margin-top: 12px;
-            padding-top: 8px;
-            border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+            margin: 0;
+            padding: 9px 16px;
+            background: color-mix(in srgb, var(--panel2) 86%, transparent);
+            border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
         }
 
         .prompt {
@@ -249,17 +279,17 @@
 
             <div id="output"></div>
 
-            <form id="commandForm" class="prompt-wrap">
-
-                <label for="command" class="prompt" id="promptLabel">
-                    Lucas-AI@user:~$
-                </label>
-
-                <input id="command" spellcheck="false" autocapitalize="off" autocomplete="off" />
-
-            </form>
-
         </div>
+
+        <form id="commandForm" class="prompt-wrap">
+
+            <label for="command" class="prompt" id="promptLabel">
+                Lucas-AI@user:~$
+            </label>
+
+            <input id="command" spellcheck="false" autocapitalize="off" autocomplete="off" />
+
+        </form>
 
     </section>
 
