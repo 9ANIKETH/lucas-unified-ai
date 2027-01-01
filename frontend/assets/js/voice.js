@@ -131,18 +131,18 @@
         const preset = getTonePreset();
         const base = curLang.split("-")[0];
         const SAMPLES = {
-            bn: `Nomoskar, ami Lucas. Ei holo amar ${preset.label} tone.`,
-            hi: `Namaste, main Lucas hoon. Yeh mera ${preset.label} tone hai.`,
-            ta: `Vanakkam, naan Lucas. Idhu ennoda ${preset.label} tone.`,
-            te: `Namaskaram, nenu Lucas. Idi naa ${preset.label} tone.`,
-            mr: `Namaskar, mi Lucas aahe. Ha maza ${preset.label} tone aahe.`,
-            gu: `Namaste, hu Lucas chhu. Aa maro ${preset.label} tone chhe.`,
-            kn: `Namaskara, naanu Lucas. Idu nanna ${preset.label} tone.`,
-            ml: `Namaskaram, njaan Lucas aanu. Ithu ente ${preset.label} tone aanu.`,
-            pa: `Sat Sri Akal, main Lucas haan. Eh mera ${preset.label} tone hai.`,
-            or: `Namaskar, mu Lucas. Eha mora ${preset.label} tone.`,
-            as: `Nomoskar, moi Lucas. Eitu mur ${preset.label} tone.`,
-            ur: `Adaab, main Lucas hoon. Yeh mera ${preset.label} tone hai.`
+            bn: `নমস্কার, আমি লুকাস। এটা আমার ${preset.label} ভয়েস টোন।`,
+            hi: `नमस्ते, मैं लुकास हूँ। यह मेरा ${preset.label} वॉइस टोन है।`,
+            ta: `வணக்கம், நான் லூக்காஸ். இது என்னுடைய ${preset.label} குரல்.`,
+            te: `నమస్కారం, నేను లూకాస్. ఇది నా ${preset.label} టోన్.`,
+            mr: `नमस्कार, मी लुकास आहे. हा माझा ${preset.label} टोन आहे.`,
+            gu: `નમસ્તે, હું લુકાસ છું. આ મારો ${preset.label} ટોન છે.`,
+            kn: `ನಮಸ್ಕಾರ, ನಾನು ಲೂಕಾಸ್. ಇದು ನನ್ನ ${preset.label} ಟೋನ್.`,
+            ml: `നമസ്കാരം, ഞാൻ ലൂക്കാസ് ആണ്. ഇത് എന്റെ ${preset.label} ടോൺ ആണ്.`,
+            pa: `ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ, ਮੈਂ ਲੂਕਾਸ ਹਾਂ। ਇਹ ਮੇਰਾ ${preset.label} ਟੋਨ ਹੈ।`,
+            or: `ନମସ୍କାର, ମୁଁ ଲୁକାସ। ଏହା ମୋର ${preset.label} ଟୋନ।`,
+            as: `নমস্কাৰ, মই লুকাছ। এইটো মোৰ ${preset.label} টোন।`,
+            ur: `آداب، میں لوکاس ہوں۔ یہ میرا ${preset.label} ٹون ہے۔`
         };
         const sample = SAMPLES[base] || `Hello, I am Lucas speaking in ${preset.label.toLowerCase()} tone.`;
         playConvTone("reply");
