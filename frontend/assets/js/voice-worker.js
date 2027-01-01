@@ -30,11 +30,11 @@ function detectLang(text, fallback) {
     return fallback || "en-IN";
 }
 
-async function fetchChatWithRetry(payload) {
+async function fetchJsonWithRetry(url, payload) {
     let lastErr = null;
     for (let attempt = 0; attempt < 2; attempt++) {
         try {
-            const r = await fetch("/api/ai/chat", {
+            const r = await fetch(url, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(payload),
@@ -69,11 +69,29 @@ self.onmessage = async (event) => {
     if (msg.type === "chat") {
         const cleanText = String(msg.message || "").trim().slice(0, 2000);
         const langHint = detectLang(cleanText, msg.fallbackLang || "en-IN");
-        const res = await fetchChatWithRetry({
+        const res = await fetchJsonWithRetry("/api/ai/chat", {
             message: cleanText,
             history: Array.isArray(msg.history) ? msg.history.slice(-8) : [],
             context: msg.context && typeof msg.context === "object" ? msg.context : null,
         });
+        self.postMessage({
+            type: "chat_result",
+            id: msg.id,
+            langHint,
+            ...res,
+        });
+        return;
+    }
+
+    if (msg.type === "voice_audio") {
+        const res = await fetchJsonWithRetry("/api/ai/voice", {
+            audio: String(msg.audio || ""),
+            mimeType: String(msg.mimeType || "audio/webm"),
+            history: Array.isArray(msg.history) ? msg.history.slice(-8) : [],
+            context: msg.context && typeof msg.context === "object" ? msg.context : null,
+        });
+        const transcript = (res && res.data && res.data.transcript) || "";
+        const langHint = detectLang(transcript, msg.fallbackLang || "en-IN");
         self.postMessage({
             type: "chat_result",
             id: msg.id,
